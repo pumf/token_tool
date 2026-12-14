@@ -77,6 +77,10 @@ struct ProviderResult: Codable, Sendable {
     var stale: Bool?
     /// 锁竞争让位：同名上一轮还没采完，本轮跳过。保留上次数据、不当错误展示。
     var transient: Bool?
+    /// 这一家对当前账号本来就不适用（按 API 计费、没有订阅额度窗口）：不是采集失败，界面渲染中性空状态。
+    var inapplicable: Bool?
+    /// inapplicable 的原因，直接展示给用户。
+    var note: String?
 
     var updatedDate: Date? {
         guard let updatedAt else { return nil }
@@ -94,7 +98,7 @@ struct ProviderResult: Codable, Sendable {
         case ok, error, updatedAt, plan, accountType, windows, credits, resetCredits
         case total, remaining, used, usedScope, usedPercent, remainingPercent, packages, unit
         case planExpiresAt, planUsed, planTotal, addonUsed, addonTotal
-        case orgResourcePackage, source, collectedAt, stale, transient
+        case orgResourcePackage, source, collectedAt, stale, transient, inapplicable, note
     }
 
     init(from decoder: Decoder) throws {
@@ -125,6 +129,8 @@ struct ProviderResult: Codable, Sendable {
         collectedAt = container.loose(Int.self, .collectedAt)
         stale = container.loose(Bool.self, .stale)
         transient = container.loose(Bool.self, .transient)
+        inapplicable = container.loose(Bool.self, .inapplicable)
+        note = container.loose(String.self, .note)
     }
 }
 

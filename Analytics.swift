@@ -896,6 +896,44 @@ enum UsageAnalytics {
         return max(0, -slope)
     }
 
+    /// 趋势图可选范围（天）。历史保留 90 天，所以最多给到 90。
+    static let chartRangeOptions = [7, 30, 90]
+
+    /// 趋势范围归一：只认登记的档位，存错或旧值一律回落到默认的近 7 天。
+    static func normalizedChartRange(_ value: Int) -> Int {
+        chartRangeOptions.contains(value) ? value : chartDays
+    }
+
+    /// 趋势图序列：按天数窗口取样，与预测口径解耦——预测仍固定看近 7 天，
+    /// 图表范围由用户选。额度制取剩余额度，窗口制取主窗口剩余百分比。
+    static func trendValues(
+        provider: UsageProvider,
+        input: UsageInput,
+        samples: [UsageSample],
+        days: Int,
+        now: Date = Date()
+    ) -> [Double] {
+        let nowTs = now.timeIntervalSince1970
+        let start = nowTs - TimeInterval(max(1, days)) * day
+        let ordered = samples.sorted { $0.at < $1.at }
+        let points: [Double]
+        if provider.isPercent {
+            guard let primary = input.windows.first else { return [] }
+            points = ordered.compactMap { sample in
+                guard Double(sample.at) >= start else { return nil }
+                return sample.windows?.first(where: { $0.minutes == primary.minutes })?.remainingPercent
+            }
+        } else {
+            points = ordered.compactMap { sample in
+                guard Double(sample.at) >= start,
+                      let remaining = sample.remaining,
+                      remaining.isFinite else { return nil }
+                return remaining
+            }
+        }
+        return downsample(points)
+    }
+
     private static func downsample(_ values: [Double], limit: Int = 64) -> [Double] {
         guard values.count > limit, limit > 1 else { return values }
         let step = Double(values.count - 1) / Double(limit - 1)

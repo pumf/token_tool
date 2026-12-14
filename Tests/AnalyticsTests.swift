@@ -158,7 +158,10 @@ struct AnalyticsSuite {
         runRampRates()
         runFormatting()
         runSample()
+        runChartRange()
         runRegistry()
+        runTraeAutoFollow()
+        runErrorAdvice()
         runCardOrder()
         runPersistence()
         runExport()
@@ -756,6 +759,18 @@ struct AnalyticsSuite {
             let plain = try? JSONDecoder().decode(ProviderResult.self, from: Data(#"{"ok":false,"error":"未登录"}"#.utf8))
             expectNil(plain?.transient)
         }
+        test("不适用与失败能分开：带 inapplicable 与 note，不带 error") {
+            let json = #"{"ok":false,"inapplicable":true,"note":"Claude Code 按 API 计费，没有订阅额度窗口"}"#
+            let result = try? JSONDecoder().decode(ProviderResult.self, from: Data(json.utf8))
+            expectEqual(result?.ok, false)
+            expectEqual(result?.inapplicable, true)
+            expectEqual(result?.note, "Claude Code 按 API 计费，没有订阅额度窗口")
+            expectNil(result?.error)
+            // 真失败不带 inapplicable，界面不会把它误渲染成「不适用」。
+            let failed = try? JSONDecoder().decode(ProviderResult.self, from: Data(#"{"ok":false,"error":"未登录"}"#.utf8))
+            expectNil(failed?.inapplicable)
+            expectNil(failed?.note)
+        }
     }
 
     // MARK: 供应商注册表
@@ -820,7 +835,12 @@ struct AnalyticsSuite {
             expectEqual(needingSetup.map(\.id), [UsageProvider.qoder])
         }
         test("每日领取提醒的时间与额度") {
-            for descriptor in Providers.all {
+            let daily = Providers.all.filter { descriptor in
+                if case .daily = descriptor.claimReminder { return true }
+                return false
+            }
+            expectEqual(daily.map(\.id), [.qoder, .workbuddy])
+            for descriptor in daily {
                 guard case let .daily(hour, grant, _) = descriptor.claimReminder else { continue }
                 switch descriptor.id {
                 case .qoder:
@@ -829,15 +849,33 @@ struct AnalyticsSuite {
                 case .workbuddy:
                     expectEqual(hour, 0)
                     expectEqual(grant, "100 额度")
-                case .codex:
-                    check(false, "Codex 不该有每日领取提醒")
-                case .claude:
-                    check(false, "Claude Code 不该有每日领取提醒")
-                case .trae:
-                    expectEqual(hour, 0)
-                    expectEqual(grant, "100 额度")
+                default:
+                    check(false, "\(descriptor.displayName) 不该有每日领取提醒")
                 }
             }
+        }
+        test("窗口重置提醒只挂在有限额窗口的两家") {
+            let windowReset = Providers.all.filter { descriptor in
+                if case .windowReset = descriptor.claimReminder { return true }
+                return false
+            }
+            expectEqual(windowReset.map(\.id), [.codex, .claude])
+        }
+        test("Trae 已取消每日签到：提醒不可用，不再挂着永远不响的开关") {
+            expectEqual(Providers.all.filter { !$0.supportsReminder }.map(\.id), [.trae])
+            switch Providers.descriptor(.trae).claimReminder {
+            case .none:
+                break
+            default:
+                check(false, "Trae 的提醒形态应是 .none")
+            }
+            expectEqual(Providers.descriptor(.qoder).supportsReminder, true)
+        }
+        test("停用名单过滤掉下架或改名的 id，落盘顺序按注册表") {
+            expectEqual(Providers.disabled(stored: []), [])
+            expectEqual(Providers.disabled(stored: ["trae", "已下架的旧平台"]), [.trae])
+            expectEqual(Providers.disabledStorage([.trae, .qoder]), ["qoder", "trae"])
+            expectEqual(Providers.disabledStorage([]), [])
         }
         test("通知分类标识保持旧字符串") {
             expectEqual(NotificationCategory.forProvider(.qoder), "provider.qoder")
@@ -847,6 +885,141 @@ struct AnalyticsSuite {
             expectEqual(NotificationCategory.forProvider(.trae), "provider.trae")
             expectEqual(NotificationCategory.openAction(for: .codex), "open.codex")
             expectEqual(NotificationCategory.all.count, Providers.ordered.count)
+        }
+    }
+
+    // MARK: 趋势图范围
+
+    static func runChartRange() {
+        test("趋势范围只认 7 / 30 / 90，存错值回落到 7 天") {
+            expectEqual(UsageAnalytics.chartRangeOptions, [7, 30, 90])
+            expectEqual(UsageAnalytics.normalizedChartRange(7), 7)
+            expectEqual(UsageAnalytics.normalizedChartRange(30), 30)
+            expectEqual(UsageAnalytics.normalizedChartRange(90), 90)
+            expectEqual(UsageAnalytics.normalizedChartRange(0), 7)
+            expectEqual(UsageAnalytics.normalizedChartRange(14), 7)
+            expectEqual(UsageAnalytics.normalizedChartRange(-30), 7)
+        }
+        test("趋势序列按所选天数截窗口，超出范围的样本不进曲线") {
+            let samples = [
+                creditSample(at: offset(-24 * 20), remaining: 1000),
+                creditSample(at: offset(-24 * 10), remaining: 1500),
+                creditSample(at: offset(-24 * 2), remaining: 2000),
+                creditSample(at: offset(-1), remaining: 2400),
+            ]
+            let input = creditInput(remaining: 2400)
+            let week = UsageAnalytics.trendValues(
+                provider: .qoder, input: input, samples: samples, days: 7, now: noon
+            )
+            expectEqual(week, [2000, 2400])
+            let month = UsageAnalytics.trendValues(
+                provider: .qoder, input: input, samples: samples, days: 30, now: noon
+            )
+            expectEqual(month, [1000, 1500, 2000, 2400])
+        }
+        test("窗口制趋势取主窗口的剩余百分比") {
+            let reset = Int(noon.timeIntervalSince1970) + 3600
+            let samples = [
+                codexSample(at: offset(-24 * 3), minutes: 300, remainingPercent: 80, resetsAt: reset),
+                codexSample(at: offset(-2), minutes: 300, remainingPercent: 40, resetsAt: reset),
+            ]
+            let input = codexInput(minutes: 300, remainingPercent: 40, resetsAt: reset)
+            let values = UsageAnalytics.trendValues(
+                provider: .codex, input: input, samples: samples, days: 7, now: noon
+            )
+            expectEqual(values, [80, 40])
+        }
+        test("没有可用窗口或样本时趋势为空，不画没有依据的折线") {
+            let input = creditInput(remaining: 100)
+            expectEqual(
+                UsageAnalytics.trendValues(
+                    provider: .codex, input: input, samples: [], days: 7, now: noon
+                ),
+                []
+            )
+            expectEqual(
+                UsageAnalytics.trendValues(
+                    provider: .qoder, input: input, samples: [], days: 90, now: noon
+                ),
+                []
+            )
+        }
+    }
+
+    // MARK: Trae 自动跟随的放行规则
+
+    static func runTraeAutoFollow() {
+        test("关掉自动跟随就绝不再重启 Trae") {
+            check(!TraeAutoFollowGate.allowsRestart(enabled: false, busy: false, failures: 0), "开关关闭仍放行")
+            check(!TraeAutoFollowGate.allowsRestart(enabled: false, busy: false, failures: 5), "开关关闭仍放行")
+        }
+        test("重启在途或已熔断时不再叠加第二次") {
+            check(!TraeAutoFollowGate.allowsRestart(enabled: true, busy: true, failures: 0), "在途仍放行")
+            check(!TraeAutoFollowGate.allowsRestart(enabled: true, busy: false, failures: 2), "熔断后仍放行")
+            check(TraeAutoFollowGate.allowsRestart(enabled: true, busy: false, failures: 1), "未熔断却拦下")
+            check(TraeAutoFollowGate.allowsRestart(enabled: true, busy: false, failures: 0), "正常情况被拦下")
+        }
+        test("首次自动重启前必须先问用户") {
+            check(TraeAutoFollowGate.needsConfirmation(enabled: true, confirmed: false), "首次没问")
+            check(!TraeAutoFollowGate.needsConfirmation(enabled: true, confirmed: true), "已确认还重复问")
+            check(!TraeAutoFollowGate.needsConfirmation(enabled: false, confirmed: false), "开关关闭还去问")
+        }
+    }
+
+    // MARK: 采集失败后的「怎么办」
+
+    static func runErrorAdvice() {
+        func advice(_ provider: UsageProvider, _ message: String) -> ErrorAdvisor.Advice {
+            ErrorAdvisor.advice(for: provider, message: message)!
+        }
+        test("Qoder 按未登录/未安装/权限/超时分流，不混到一处") {
+            expectEqual(advice(.qoder, "Qoder CLI 未登录，请在终端运行 qoderclicn login").action, .loginQoder)
+            expectEqual(advice(.qoder, "Qoder CLI 未进入会话（可能未登录或版本不兼容）").action, .loginQoder)
+            expectEqual(advice(.qoder, "未安装 Qoder CLI；curl -fsSL ... | bash").action, .installQoder)
+            expectEqual(advice(.qoder, "Qoder CLI 安装超时，请在终端手动执行安装命令").action, .installQoder)
+            // 权限异常的消息里同时含「未安装」，必须优先给终端修复。
+            if case .openTerminal(let cmd) = advice(.qoder, "未安装可用的 Qoder CLI；权限异常：/x/qoderclicn").action {
+                expectContains(cmd, "chmod +x")
+            } else {
+                check(false, "权限异常没给终端修复动作")
+            }
+            expectEqual(advice(.qoder, "Qoder 用量读取超时").action, .retry)
+            expectContains(advice(.qoder, "Qoder 用量读取超时").hint, "重试")
+        }
+        test("Claude 未登录给终端命令，未装 CLI 给官网，服务错误给重试") {
+            if case .openTerminal(let cmd) = advice(.claude, "Claude Code 未登录，请在终端执行 claude /login").action {
+                expectEqual(cmd, "claude /login")
+            } else {
+                check(false, "Claude 未登录没给终端命令")
+            }
+            expectEqual(advice(.claude, "未找到 Claude Code CLI，请先安装 claude 命令").action, .openWebsite)
+            expectEqual(advice(.claude, "Claude Code: /usage 返回错误").action, .retry)
+            expectEqual(advice(.claude, "Claude Code: 登录状态查询超时").action, .retry)
+        }
+        test("Codex 未装客户端给打开动作，网络问题给重试") {
+            expectEqual(advice(.codex, "未找到 Codex CLI，请先安装并登录 ChatGPT 应用").action, .openClient)
+            expectEqual(advice(.codex, "HTTPSConnectionPool: connection timed out").action, .retry)
+        }
+        test("Trae 日志缺失与端口未就绪分别给对应动作") {
+            expectEqual(advice(.trae, "未找到 Trae 日志，请先打开 Trae 并登录").action, .openClient)
+            expectContains(advice(.trae, "Trae 日志里还没有积分记录，请在 Trae 里打开一次额度面板").hint, "登录")
+            expectEqual(advice(.trae, "Trae 已重启，但调试端口未就绪；请确认 Trae 正常启动后重试").action, .openClient)
+            expectEqual(advice(.trae, "未找到 Trae（Trae CN.app / Trae.app 都不在 /Applications）").action, .openClient)
+        }
+        test("WorkBuddy 连接问题给重试，未知错误统一落到诊断日志") {
+            expectEqual(advice(.workbuddy, "WBIPC 连接超时").action, .retry)
+            for provider in UsageProvider.allCases {
+                check(advice(provider, "某个从没见过的错误").action == .openDiagnostics, "\(provider) 兜底动作不对")
+            }
+        }
+        test("每条建议都有非空文案与按钮标题") {
+            for provider in UsageProvider.allCases {
+                for message in ["未登录", "未安装", "超时", "未知"] {
+                    let item = advice(provider, message)
+                    check(!item.hint.isEmpty, "\(provider)/\(message) 建议为空")
+                    check(!item.title.isEmpty, "\(provider)/\(message) 按钮标题为空")
+                }
+            }
         }
     }
 

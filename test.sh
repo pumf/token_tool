@@ -19,4 +19,5 @@ swiftc -Onone -parse-as-library \
 ./build/TokenToolTests
 
 # collector.py 只测解析层：喂固定文本，不启动任何 CLI 或本机 IPC。
-TOKENTOOL_DISABLE_CDP=1 python3 Tests/CollectorTests.py
+# CDP 分支由用例自己用 use_cdp() 接管并把外部动作桩掉，不再靠环境变量整条关掉。
+python3 Tests/CollectorTests.py

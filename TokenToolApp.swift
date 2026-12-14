@@ -76,7 +76,7 @@ extension AppDelegate: UNUserNotificationCenterDelegate {
 }
 
 @MainActor
-final class MenuBarController: NSObject, NSPopoverDelegate {
+final class MenuBarController: NSObject, NSPopoverDelegate, NSMenuDelegate {
     private let store: UsageStore
     private let updates: UpdateChecker
     private let motion: PanelMotion
@@ -156,10 +156,22 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     }
 
     @objc private func togglePopover(_ sender: Any?) {
+        // 右键（或 ⌃ 点击）不展开面板，弹菜单：菜单栏 App 的常规预期，
+        // 刷新、看日志、退出都不必先展开面板再找按钮。
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp
+            || (event.type == .leftMouseUp && event.modifierFlags.contains(.control)) {
+            showStatusMenu()
+            return
+        }
         if popover.isShown {
             popover.performClose(sender)
             return
         }
+        openPopover()
+    }
+
+    private func openPopover() {
         guard Date().timeIntervalSince(lastCloseAt) > 0.2 else { return }
         guard let button = statusItem.button else { return }
         markAttentionSeen()
@@ -169,6 +181,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         motion.isVisible = true
         installOutsideClickMonitors()
+        installKeyMonitor()
         // 应用是 accessory 身份，不激活的话弹窗永远拿不到 key 窗口：
         // 1）面板接不住键盘（预算输入框等）；
         // 2）transient 的「点外面关闭」靠「失焦」触发，窗口没成为 key 就永远等不到。
@@ -179,6 +192,52 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
             self?.resizeIfNeeded()
         }
         store.refreshStaleForPanel()
+    }
+
+    /// 右键菜单：临时把菜单挂到状态项上再 performClick，菜单关闭时摘掉，
+    /// 否则挂着菜单期间左键也会变成弹菜单。
+    private func showStatusMenu() {
+        let menu = NSMenu()
+        let refresh = NSMenuItem(title: "立即刷新", action: #selector(menuRefresh), keyEquivalent: "r")
+        refresh.target = self
+        menu.addItem(refresh)
+        let panel = NSMenuItem(title: "展开面板", action: #selector(menuTogglePanel), keyEquivalent: "")
+        panel.target = self
+        menu.addItem(panel)
+        let diagnostics = NSMenuItem(
+            title: "打开诊断日志",
+            action: #selector(menuRevealDiagnostics),
+            keyEquivalent: ""
+        )
+        diagnostics.target = self
+        menu.addItem(diagnostics)
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "退出 TokenTool", action: #selector(menuQuit), keyEquivalent: "q")
+        quit.target = self
+        menu.addItem(quit)
+        menu.delegate = self
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+    }
+
+    @objc private func menuRefresh() {
+        store.refreshAll()
+    }
+
+    @objc private func menuTogglePanel() {
+        if popover.isShown {
+            popover.performClose(nil)
+        } else {
+            openPopover()
+        }
+    }
+
+    @objc private func menuRevealDiagnostics() {
+        Apps.revealDiagnostics()
+    }
+
+    @objc private func menuQuit() {
+        NSApp.terminate(nil)
     }
 
     /// 兜底关闭：transient 失焦链路偶发失效（key 竞态），用鼠标事件监听保证
@@ -203,6 +262,26 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
     private func removeOutsideClickMonitors() {
         outsideClickMonitors.forEach { NSEvent.removeMonitor($0) }
         outsideClickMonitors.removeAll()
+    }
+
+    /// Esc 关闭面板。NSPopover 的 transient 行为只管失焦，不保证响应 Esc，
+    /// 面板里又常有输入框（预算）会吃掉按键，所以用本地监听统一收。
+    private var keyMonitor: Any?
+
+    private func installKeyMonitor() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.popover.isShown else { return event }
+            // kVK_Escape = 53；其余按键原样交给 SwiftUI（⌘R / ⌘, / ⌥↑↓ 都走各自的快捷键）。
+            guard event.keyCode == 53 else { return event }
+            self.closePopoverIfShown()
+            return nil
+        }
+    }
+
+    private func removeKeyMonitor() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
     }
 
     private func closePopoverIfShown() {
@@ -247,6 +326,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         lastCloseAt = Date()
         motion.isVisible = false
         removeOutsideClickMonitors()
+        removeKeyMonitor()
     }
 
     private func updateTitle() {
@@ -271,6 +351,8 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         title.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: title.length))
         button.attributedTitle = title
         button.toolTip = store.menuBarTooltip
+        // 菜单栏那串「Q 1,770 W 12,480」对读屏毫无意义，直接给一句人话。
+        button.setAccessibilityLabel(store.menuBarTooltip.isEmpty ? "AI 余量" : store.menuBarTooltip)
     }
 
     private func syncBlink() {
@@ -393,5 +475,12 @@ final class MenuBarController: NSObject, NSPopoverDelegate {
         let height = max(1, min(ceil(hostingView.fittingSize.height), appliedMaxHeight))
         guard abs(popover.contentSize.height - height) > 0.5 else { return }
         popover.contentSize = NSSize(width: popover.contentSize.width, height: height)
+    }
+
+    // MARK: - 右键菜单
+
+    /// 菜单收起后立刻把菜单从状态项上摘掉，左键才能继续展开面板。
+    func menuDidClose(_ menu: NSMenu) {
+        statusItem.menu = nil
     }
 }

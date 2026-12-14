@@ -15,6 +15,9 @@ enum ClaimReminder: Sendable {
     case daily(hour: Int, grant: String, body: String)
     /// 没有领取动作，按最近一个限额窗口的重置时间提醒。
     case windowReset
+    /// 这家既没有每日领取、也没有可读的重置窗口：Trae 取消每日签到后就是这种。
+    /// 提醒开关置灰，不排通知、不进关注摘要——挂着可点的开关却永远不响比没有开关更糟。
+    case none
 }
 
 /// 积分制供应商卡片里的额度布局。两家的额度构成不一样，进度条不能共用一种排法。
@@ -69,6 +72,12 @@ struct ProviderDescriptor: Sendable {
     let defaultInMenuBar: Bool
 
     var isPercent: Bool { quotaKind == .percentWindow }
+
+    /// 这家是否真的能发出提醒。`.none` 的供应商在界面上置灰、恒为关闭。
+    var supportsReminder: Bool {
+        if case .none = claimReminder { return false }
+        return true
+    }
 }
 
 enum Providers {
@@ -196,7 +205,7 @@ enum Providers {
             clientHelp: "打开 Trae CN",
             websiteURL: "https://www.trae.cn",
             websiteHelp: "打开 Trae 官网",
-            claimReminder: .windowReset,
+            claimReminder: .none,
             reminderDefaultsKey: "reminder.trae.claim",
             menuBarDefaultsKey: "menuBar.trae",
             refreshOnPanelOpen: false,
@@ -293,5 +302,17 @@ extension Providers {
     /// 隐藏只从面板里摘掉这一张，顺序本身不动，重新显示时回到原来的槽位。
     static func visible(_ order: [UsageProvider], hidden: Set<UsageProvider>) -> [UsageProvider] {
         order.filter { !hidden.contains($0) }
+    }
+
+    // MARK: 彻底停用（纯函数，方便测试）
+
+    /// 停用名单里可能留着下架或改名前的供应商 id，过滤掉再入库。
+    static func disabled(stored: [String]) -> Set<UsageProvider> {
+        Set(stored.compactMap(UsageProvider.init(rawValue:)))
+    }
+
+    /// 停用名单落盘成字符串数组；顺序按注册表走，避免集合顺序让默认值来回抖。
+    static func disabledStorage(_ disabled: Set<UsageProvider>) -> [String] {
+        all.map(\.id).filter { disabled.contains($0) }.map(\.rawValue)
     }
 }

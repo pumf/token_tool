@@ -261,6 +261,10 @@ struct UsageBar: View {
             .frame(height: 6)
             .animation(.easeOut(duration: 0.25), value: normalized)
         }
+        // 进度条本身画不出语义：整条合并成一个元素，朗读「标签 + 数值 + 剩余百分比」。
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue("\(detail)，剩余 \(Int((normalized * 100).rounded()))%")
     }
 }
 
@@ -392,6 +396,11 @@ struct ProviderCard<Detail: View>: View {
     let valueCaption: String
     let secondaryValue: String?
     let status: String?
+    /// 错误卡里的「怎么办」：一句话建议配一个可执行动作，和红字错误同一态出现。
+    let advice: ErrorAdvisor.Advice?
+    let adviceAction: (() -> Void)?
+    /// 这家对当前账号不适用时的说明（按 API 计费等）：中性灰底，不是红字错误。
+    let note: String?
     let footer: String
     let links: [ProviderLink]
     let compact: Bool
@@ -414,6 +423,9 @@ struct ProviderCard<Detail: View>: View {
         valueCaption: String,
         secondaryValue: String? = nil,
         status: String? = nil,
+        advice: ErrorAdvisor.Advice? = nil,
+        adviceAction: (() -> Void)? = nil,
+        note: String? = nil,
         footer: String,
         links: [ProviderLink] = [],
         compact: Bool = false,
@@ -432,6 +444,9 @@ struct ProviderCard<Detail: View>: View {
         self.valueCaption = valueCaption
         self.secondaryValue = secondaryValue
         self.status = status
+        self.advice = advice
+        self.adviceAction = adviceAction
+        self.note = note
         self.footer = footer
         self.links = links
         self.compact = compact
@@ -468,8 +483,8 @@ struct ProviderCard<Detail: View>: View {
                         .foregroundStyle(.tertiary)
                         .frame(width: 12, height: 22)
                         .contentShape(Rectangle())
-                        .onDrag { dragPayload() }
-                        .help("按住上下拖动改变卡片顺序；也可以在卡片上右键选择上移或下移")
+                    .onDrag { dragPayload() }
+                    .help("按住上下拖动改变卡片顺序；也可以在卡片上右键选择上移或下移，或选中卡片后按 ⌥↑ / ⌥↓")
                 }
                 if let plan {
                     Text(plan)
@@ -534,6 +549,56 @@ struct ProviderCard<Detail: View>: View {
                         .fill(Theme.warning.opacity(0.10))
                 )
                 .help(status)
+            }
+
+            if let advice, let adviceAction {
+                HStack(alignment: .firstTextBaseline, spacing: Token.spaceTight - 2) {
+                    Image(systemName: "lightbulb")
+                        .font(.system(size: 10))
+                    Text(advice.hint)
+                        .font(Token.meta)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: Token.spaceTight)
+                    Button {
+                        adviceAction()
+                    } label: {
+                        Text(advice.title)
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().strokeBorder(Theme.warning.opacity(0.6), lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("下一步：\(advice.title)")
+                    .accessibilityHint(advice.hint)
+                }
+                .foregroundStyle(Theme.warning)
+                .padding(.horizontal, Token.spaceTight)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: Token.radiusControl, style: .continuous)
+                        .fill(Theme.warning.opacity(0.06))
+                )
+                .accessibilityElement(children: .contain)
+            }
+
+            if let note {
+                HStack(alignment: .top, spacing: Token.spaceTight - 2) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 10))
+                    Text(note)
+                        .font(Token.meta)
+                        .lineLimit(2)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, Token.spaceTight)
+                .padding(.vertical, 5)
+                .background(
+                    RoundedRectangle(cornerRadius: Token.radiusControl, style: .continuous)
+                        .fill(Token.insetFill)
+                )
+                .help(note)
             }
 
             if compact {
@@ -883,6 +948,7 @@ private enum SettingsGroup: String, CaseIterable, Identifiable {
     case interface
     case menuBar
     case reminders
+    case collection
 
     var id: String { rawValue }
 
@@ -892,6 +958,7 @@ private enum SettingsGroup: String, CaseIterable, Identifiable {
         case .interface: return "界面"
         case .menuBar: return "菜单栏"
         case .reminders: return "提醒"
+        case .collection: return "采集"
         }
     }
 }
@@ -901,6 +968,8 @@ struct MenuContent: View {
     @ObservedObject var updates: UpdateChecker
     @State private var settingsExpanded: Bool
     @State private var expandedGroups: Set<SettingsGroup> = [.alerts]
+    /// 键盘排序的落点：Tab 选中哪张卡片，⌥↑ / ⌥↓ 就移动哪张。
+    @FocusState private var focusedCard: UsageProvider?
 
     init(store: UsageStore, updates: UpdateChecker, settingsExpanded: Bool = false) {
         self.store = store
@@ -911,6 +980,7 @@ struct MenuContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Token.spaceSection) {
             header
+            cardReorderShortcuts
             attentionStrip
             updateBanner
             providerCards
@@ -958,6 +1028,8 @@ struct MenuContent: View {
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
+                .keyboardShortcut("r", modifiers: .command)
+                .help("立即重新采集五家数据（⌘R）")
             }
             Button {
                 settingsExpanded.toggle()
@@ -968,7 +1040,8 @@ struct MenuContent: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .help(settingsExpanded ? "收起设置" : "展开菜单栏显示、提醒与智能预警设置")
+            .keyboardShortcut(",", modifiers: .command)
+            .help(settingsExpanded ? "收起设置（⌘,）" : "展开菜单栏显示、提醒与智能预警设置（⌘,）")
             .accessibilityLabel("设置")
         }
     }
@@ -1100,6 +1173,7 @@ struct MenuContent: View {
         case .interface: interfaceSettings
         case .menuBar: menuBarSettings
         case .reminders: reminderSettings
+        case .collection: collectionSettings
         }
     }
 
@@ -1120,8 +1194,16 @@ struct MenuContent: View {
             if store.menuBarBlink { parts.append("闪动") }
             return parts.joined(separator: " · ")
         case .reminders:
-            let enabled = store.orderedProviders.filter { store.isReminderEnabled($0.id) }.count
-            return "\(enabled)/\(store.orderedProviders.count) 开"
+            let supported = store.orderedProviders.filter(\.supportsReminder)
+            let enabled = supported.filter { store.isReminderEnabled($0.id) }.count
+            return "\(enabled)/\(supported.count) 开"
+        case .collection:
+            var parts = ["Trae 自动跟随 \(store.traeAutoFollowEnabled ? "开" : "关")"]
+            let disabled = store.orderedProviders.filter { store.isProviderDisabled($0.id) }
+            if !disabled.isEmpty {
+                parts.append("已停用 \(disabled.count) 家")
+            }
+            return parts.joined(separator: " · ")
         }
     }
 
@@ -1357,7 +1439,11 @@ struct MenuContent: View {
             minimalRows
         } else {
             ForEach(store.panelProviders, id: \.id) { descriptor in
-                reorderableCard(descriptor)
+                if store.isProviderDisabled(descriptor.id) {
+                    disabledCard(descriptor)
+                } else {
+                    reorderableCard(descriptor)
+                }
             }
         }
     }
@@ -1384,12 +1470,83 @@ struct MenuContent: View {
         .cardSurface()
     }
 
+    /// 已停用的平台保留原槽位：说明状态并给一个恢复入口，不让面板凭空少一张。
+    private func disabledCard(_ descriptor: ProviderDescriptor) -> some View {
+        HStack(spacing: Token.spaceRow) {
+            RoundedRectangle(cornerRadius: Token.radiusControl, style: .continuous)
+                .fill(descriptor.color.opacity(0.10))
+                .frame(width: 28, height: 28)
+                .overlay {
+                    Image(systemName: "pause.circle")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(descriptor.displayName)
+                    .font(Token.title)
+                Text("已停用：不采集、不提醒、不告警")
+                    .font(Token.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: Token.spaceRow)
+            Button("恢复") { store.setProviderDisabled(descriptor.id, false) }
+                .controlSize(.small)
+        }
+        .padding(Token.spaceCard)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
+    }
+
+    /// 极简模式下的停用行：与正常行同高，只把数值区换成「已停用 + 恢复」。
+    private func disabledRow(_ descriptor: ProviderDescriptor) -> some View {
+        HStack(spacing: Token.spaceTight - 1) {
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                .fill(descriptor.color.opacity(0.35))
+                .frame(width: 3, height: 15)
+            Text(descriptor.displayName)
+                .font(Token.label)
+                .frame(width: 76, alignment: .leading)
+                .lineLimit(1)
+            Spacer(minLength: 2)
+            Text("已停用")
+                .font(Token.caption)
+                .foregroundStyle(.secondary)
+            Button("恢复") { store.setProviderDisabled(descriptor.id, false) }
+                .controlSize(.small)
+        }
+        .frame(height: 30)
+        .padding(.horizontal, Token.spaceRow)
+    }
+
     private func reorderableCard(_ descriptor: ProviderDescriptor) -> some View {
         providerCard(descriptor.id)
+            .focusable()
+            .focused($focusedCard, equals: descriptor.id)
             .onDrop(of: [.text], isTargeted: nil) { providers, _ in
                 acceptCardDrop(providers, onto: descriptor.id)
             }
             .contextMenu { cardMenu(descriptor) }
+    }
+
+    /// ⌥↑ / ⌥↓ 移动当前焦点卡片（没有焦点时移动第一张）。
+    /// 按钮本身零尺寸、不可点、不进无障碍树，只为把快捷键挂进视图层级。
+    private var cardReorderShortcuts: some View {
+        HStack(spacing: 0) {
+            Button("") { shiftFocusedCard(by: -1) }
+                .keyboardShortcut(.upArrow, modifiers: .option)
+            Button("") { shiftFocusedCard(by: 1) }
+                .keyboardShortcut(.downArrow, modifiers: .option)
+        }
+        .buttonStyle(.plain)
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func shiftFocusedCard(by offset: Int) {
+        guard let target = focusedCard ?? store.panelProviders.first?.id else { return }
+        store.shiftCard(target, by: offset)
     }
 
     /// 拖拽载荷只带供应商 id；异步取回时顺序可能已经变过，落点按取回那一刻的槽位算。
@@ -1424,12 +1581,18 @@ struct MenuContent: View {
                         .frame(height: Token.hairline)
                         .padding(.leading, 18)
                 }
-                minimalRow(descriptor)
-                    .onDrag { NSItemProvider(object: descriptor.id.rawValue as NSString) }
-                    .onDrop(of: [.text], isTargeted: nil) { providers, _ in
-                        acceptCardDrop(providers, onto: descriptor.id)
-                    }
-                    .contextMenu { cardMenu(descriptor) }
+                if store.isProviderDisabled(descriptor.id) {
+                    disabledRow(descriptor)
+                } else {
+                    minimalRow(descriptor)
+                        .focusable()
+                        .focused($focusedCard, equals: descriptor.id)
+                        .onDrag { NSItemProvider(object: descriptor.id.rawValue as NSString) }
+                        .onDrop(of: [.text], isTargeted: nil) { providers, _ in
+                            acceptCardDrop(providers, onto: descriptor.id)
+                        }
+                        .contextMenu { cardMenu(descriptor) }
+                }
             }
             minimalFooter
         }
@@ -1467,14 +1630,23 @@ struct MenuContent: View {
         .onTapGesture(count: 2) {
             Apps.open(bundleID: descriptor.clientBundleID, fallback: descriptor.clientAppPath)
         }
-        .help("\(descriptor.displayName) · \(minimalCaption(provider)) · \(cardFooter(provider)) · 双击打开 \(descriptor.clientName)")
+        .help(minimalHelp(provider, descriptor))
     }
 
-    /// 有分母的一家画剩余量胶囊；只有余额的一家（Trae）没有分母，改画近 7 天迷你趋势。
+    /// 极简模式没有错误卡的位置，把「怎么办」并进悬停提示，至少让用户知道下一步。
+    private func minimalHelp(_ provider: UsageProvider, _ descriptor: ProviderDescriptor) -> String {
+        var parts = [descriptor.displayName, minimalCaption(provider), cardFooter(provider), "双击打开 \(descriptor.clientName)"]
+        if let advice = store.advice(for: provider) {
+            parts.append("怎么办：\(advice.hint)")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// 有分母的一家画剩余量胶囊；只有余额的一家（Trae）没有分母，改画迷你趋势。
     @ViewBuilder
     private func minimalGauge(_ provider: UsageProvider, _ descriptor: ProviderDescriptor) -> some View {
         if descriptor.creditLayout == .balanceOnly {
-            Sparkline(values: minimalTrend(provider), tint: descriptor.color, days: 7)
+            Sparkline(values: store.trendValues(for: provider), tint: descriptor.color, days: store.chartRange)
                 .frame(width: 60, height: 12)
         } else {
             let gaugeTint = minimalIsLow(provider) ? Theme.warning : descriptor.color
@@ -1512,11 +1684,6 @@ struct MenuContent: View {
         return remaining * 100 / total
     }
 
-    /// 迷你趋势与常规卡片的曲线同源：取预测给出的近 7 天序列，取不到就留灰线，不画一条没有依据的折线。
-    private func minimalTrend(_ provider: UsageProvider) -> [Double] {
-        store.forecast(for: provider)?.values ?? []
-    }
-
     /// 页脚交代数据新鲜度和「还有几家被藏起来了」，免得数字少了一屏却找不到原因。
     private var minimalFooter: some View {
         HStack(spacing: Token.spaceTight) {
@@ -1544,6 +1711,7 @@ struct MenuContent: View {
 
     /// 右侧口径：积分制给剩余比例，窗口制给窗口长度，只有余额的一家给单位。
     private func minimalCaption(_ provider: UsageProvider) -> String {
+        if store.inapplicableNote(for: provider) != nil { return "不适用" }
         guard let result = store.result(for: provider), result.ok == true else { return "等待采集" }
         switch provider.quotaKind {
         case .credits:
@@ -1658,6 +1826,9 @@ struct MenuContent: View {
             valueCaption: cardCaption(provider),
             secondaryValue: store.simpleMode ? cardTodayValue(provider) : nil,
             status: store.error(for: provider),
+            advice: store.advice(for: provider),
+            adviceAction: store.advice(for: provider).map { adviceClosure($0.action, for: provider) },
+            note: store.inapplicableNote(for: provider),
             footer: cardFooter(provider),
             links: cardLinks(provider),
             compact: store.simpleMode,
@@ -1683,6 +1854,7 @@ struct MenuContent: View {
     }
 
     private func cardCaption(_ provider: UsageProvider) -> String {
+        if store.inapplicableNote(for: provider) != nil { return "不适用" }
         guard let result = store.result(for: provider), result.ok == true else { return "等待采集" }
         switch provider.quotaKind {
         case .credits:
@@ -1767,6 +1939,28 @@ struct MenuContent: View {
         }
         guard let percent else { return false }
         return percent <= store.lowThreshold
+    }
+
+    /// 把「怎么办」的动作枚举落到实际调用。动作只在错误态出现，所以这里不需要二次确认
+    /// 之外的防护：安装/登录本身已有确认与互斥，打开类动作是纯 UI。
+    private func adviceClosure(_ action: ErrorAdvisor.Action, for provider: UsageProvider) -> () -> Void {
+        let descriptor = provider.descriptor
+        switch action {
+        case .loginQoder:
+            return { store.loginQoderCLI() }
+        case .installQoder:
+            return { store.installQoderCLI() }
+        case .openClient:
+            return { Apps.open(bundleID: descriptor.clientBundleID, fallback: descriptor.clientAppPath) }
+        case .openWebsite:
+            return { Apps.openURL(descriptor.websiteURL) }
+        case .openTerminal(let command):
+            return { Apps.openTerminal(command) }
+        case .openDiagnostics:
+            return { Apps.revealDiagnostics() }
+        case .retry:
+            return { store.refresh([provider], force: true) }
+        }
     }
 
     /// Qoder 走 CLI 采集，未安装/未登录时把安装与授权动作放进卡片链接里。
@@ -2043,25 +2237,9 @@ struct MenuContent: View {
                 Apps.openTerminal("~/.local/bin/qoderclicn login")
             })
         case .idle:
-            if let error = store.error(for: .qoder) {
-                if error.contains("未登录") {
-                    links.append(ProviderLink(
-                        title: "登录",
-                        icon: "person.crop.circle.badge.questionmark",
-                        help: "在浏览器完成 Qoder CLI 登录"
-                    ) {
-                        store.loginQoderCLI()
-                    })
-                } else if error.contains("未安装") {
-                    links.append(ProviderLink(
-                        title: "安装 CLI",
-                        icon: "arrow.down.circle",
-                        help: "下载并安装官方 Qoder CLI，完成后自动登录"
-                    ) {
-                        store.installQoderCLI()
-                    })
-                }
-            }
+            // 未登录/未安装/权限异常的下一步统一走错误卡的「怎么办」行（ErrorAdvisor），
+            // 不再在这里按错误文本塞重复按钮；安装/登录流程中的状态仍由上面的分支负责。
+            break
         }
         return links
     }
@@ -2070,7 +2248,7 @@ struct MenuContent: View {
     private func forecastRow(_ provider: UsageProvider, tint: Color) -> some View {
         if let forecast = store.forecast(for: provider) {
             HStack(spacing: 7) {
-                Sparkline(values: forecast.values, tint: tint)
+                Sparkline(values: store.trendValues(for: provider), tint: tint, days: store.chartRange)
                     .frame(width: 62, height: 18)
                 Text(forecast.text)
                     .font(.system(size: 10, weight: forecast.warning ? .semibold : .regular))
@@ -2142,6 +2320,11 @@ struct MenuContent: View {
                 densityChip(density)
             }
         }
+        settingRow("趋势") {
+            ForEach(UsageAnalytics.chartRangeOptions, id: \.self) { days in
+                rangeChip(days)
+            }
+        }
         // 隐藏只摘面板卡片，采集、历史、菜单栏、提醒都不受影响，所以这里给全量列表。
         settingWideRow("卡片") {
             ForEach(store.orderedProviders, id: \.id) { descriptor in
@@ -2201,6 +2384,45 @@ struct MenuContent: View {
         }
     }
 
+    /// 采集相关：Trae 实时采集的自动跟随与手动重启。重启会关掉 Trae，所以默认不静默动手。
+    @ViewBuilder
+    private var collectionSettings: some View {
+        settingRow("Trae 实时") {
+            settingChip(
+                "自动跟随",
+                isOn: $store.traeAutoFollowEnabled,
+                iconOn: "bolt.horizontal.circle.fill",
+                iconOff: "bolt.horizontal.circle",
+                help: "Trae 刚启动且没带调试端口时，自动重启它以启用实时采集（首次会先询问）"
+            )
+            Button {
+                store.startTraeLiveNow()
+            } label: {
+                chipSurface(active: false) {
+                    HStack(spacing: 4) {
+                        Image(systemName: store.traeLivePhase == .idle ? "arrow.clockwise" : "hourglass")
+                        Text(store.traeLivePhase == .idle ? "立即重启" : "重启中")
+                            .monospacedDigit()
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(store.traeLivePhase != .idle)
+            .help("退出 Trae 并带调试端口重新启动，立即启用实时采集（会先询问）")
+        }
+        settingWideRow("平台") {
+            ForEach(store.orderedProviders, id: \.id) { descriptor in
+                settingChip(
+                    descriptor.displayName,
+                    isOn: store.providerEnabledBinding(for: descriptor.id),
+                    iconOn: "power",
+                    iconOff: "poweroff",
+                    help: "停用后不采集、不提醒、不告警，菜单栏也不显示；Trae 不会再被自动重启"
+                )
+            }
+        }
+    }
+
     /// 逐平台的开关行：标签与普通行共用同一列 62pt 宽（顶对齐），开关在右侧按文字宽度铺开、流式换行。
     /// 小块之间只靠统一间隔（spacingTight）分隔，宽度不拉伸，谁也不挤谁。
     private func settingWideRow<Chips: View>(
@@ -2233,14 +2455,36 @@ struct MenuContent: View {
     private var reminderSettings: some View {
         settingWideRow("提醒") {
             ForEach(store.orderedProviders, id: \.id) { descriptor in
-                settingChip(
-                    descriptor.displayName,
-                    isOn: store.reminderBinding(for: descriptor.id),
-                    iconOn: "bell.fill",
-                    iconOff: "bell.slash",
-                    help: reminderHelp(descriptor)
-                )
+                reminderChip(descriptor)
             }
+        }
+    }
+
+    /// 不支持提醒的供应商（Trae 取消每日签到后）画成置灰的静态胶囊：
+    /// 看得见、点不动，悬停说明为什么没有提醒。
+    @ViewBuilder
+    private func reminderChip(_ descriptor: ProviderDescriptor) -> some View {
+        if descriptor.supportsReminder {
+            settingChip(
+                descriptor.displayName,
+                isOn: store.reminderBinding(for: descriptor.id),
+                iconOn: "bell.fill",
+                iconOff: "bell.slash",
+                help: reminderHelp(descriptor)
+            )
+        } else {
+            chipSurface(active: false) {
+                HStack(spacing: 4) {
+                    Image(systemName: "bell.slash")
+                    Text(descriptor.displayName)
+                        .monospacedDigit()
+                }
+            }
+            .opacity(0.45)
+            .help(reminderHelp(descriptor))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(descriptor.displayName) 提醒不可用")
+            .accessibilityHint(reminderHelp(descriptor))
         }
     }
 
@@ -2251,6 +2495,8 @@ struct MenuContent: View {
             return "每天 \(String(format: "%02d", hour)):00 提醒领取 \(descriptor.displayName) \(grant)"
         case .windowReset:
             return "\(descriptor.displayName) 额度重置时提醒"
+        case .none:
+            return "\(descriptor.displayName) 已取消每日签到，也没有可读的额度重置窗口，因此没有提醒"
         }
     }
 
@@ -2313,6 +2559,8 @@ struct MenuContent: View {
         }
         .buttonStyle(.plain)
         .help("低于 \(value)% 时提醒，恢复至 \(value + Int(UsageAnalytics.lowRecoveryGap))% 以上后重新布防")
+        .accessibilityLabel("低额度阈值 \(value)%")
+        .accessibilityAddTraits(store.lowBalanceThreshold == value ? .isSelected : [])
     }
 
     /// 设置区 chip 的统一外观：选中/开启用系统强调色实底胶囊（跟随用户的系统外观设置），
@@ -2390,6 +2638,24 @@ struct MenuContent: View {
         }
         .buttonStyle(.plain)
         .help(density.help)
+        .accessibilityLabel("显示密度 \(density.title)")
+        .accessibilityAddTraits(store.density == density ? .isSelected : [])
+    }
+
+    /// 趋势图范围：只改曲线画多久，预测与日均仍按近 7 天算。
+    private func rangeChip(_ days: Int) -> some View {
+        Button {
+            store.chartRange = days
+        } label: {
+            chipSurface(active: store.chartRange == days) {
+                Text("\(days) 天")
+                    .monospacedDigit()
+            }
+        }
+        .buttonStyle(.plain)
+        .help("趋势图显示近 \(days) 天；耗尽预测与日均仍按近 7 天计算")
+        .accessibilityLabel("趋势范围 \(days) 天")
+        .accessibilityAddTraits(store.chartRange == days ? .isSelected : [])
     }
 
     private func styleChip(_ style: MenuBarStyle) -> some View {
@@ -2403,6 +2669,8 @@ struct MenuContent: View {
         }
         .buttonStyle(.plain)
         .help("菜单栏显示 \(style.sample)")
+        .accessibilityLabel("菜单栏样式 \(style.title)")
+        .accessibilityAddTraits(store.menuBarStyle == style ? .isSelected : [])
     }
 
     private func settingChip(
@@ -2426,6 +2694,11 @@ struct MenuContent: View {
         }
         .buttonStyle(.plain)
         .help("\(help)（\(isOn.wrappedValue ? "已开启" : "已关闭")）")
+        // 开关状态不能只靠图标和底色表达：补上标签、取值与选中态，VoiceOver 才读得出开没开。
+        .accessibilityLabel(title)
+        .accessibilityValue(isOn.wrappedValue ? "已开启" : "已关闭")
+        .accessibilityHint(help)
+        .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
     }
 
     private var aboutRow: some View {

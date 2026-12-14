@@ -3,6 +3,101 @@ import AppKit
 import Combine
 @preconcurrency import UserNotifications
 
+/// Trae 自动跟随的放行规则。重启会关掉用户的 Trae，所以判定必须可测：
+/// 开关、是否在途、熔断计数、是否确认过，四条都满足才允许动手。
+enum TraeAutoFollowGate {
+    /// 自动重启的放行条件：开关开着、没有重启在途、没触发连续失败熔断。
+    static func allowsRestart(enabled: Bool, busy: Bool, failures: Int) -> Bool {
+        enabled && !busy && failures < 2
+    }
+
+    /// 是否需要先问用户：开关开着但还没确认过。
+    static func needsConfirmation(enabled: Bool, confirmed: Bool) -> Bool {
+        enabled && !confirmed
+    }
+}
+
+/// 采集失败后的「怎么办」。错误原文来自 collector.py，这里把它归类成一句可执行建议 +
+/// 一个动作。纯函数，便于穷举每条文案分支——Qoder 未登录只给红字、用户不知道要授权，
+/// 就是以前缺了这一层。
+enum ErrorAdvisor {
+    enum Action: Equatable {
+        case loginQoder
+        case installQoder
+        case openClient
+        case openWebsite
+        case openTerminal(String)
+        case openDiagnostics
+        case retry
+    }
+
+    struct Advice: Equatable {
+        let hint: String
+        let action: Action
+        let title: String
+    }
+
+    static func advice(for provider: UsageProvider, message: String) -> Advice? {
+        let lower = message.lowercased()
+        func has(_ needle: String) -> Bool { lower.contains(needle.lowercased()) }
+
+        switch provider {
+        case .qoder:
+            // 权限异常排在「未安装」前：qoder_cli_missing_message 会同时提到两者。
+            if has("权限异常") || has("permission denied") {
+                return Advice(
+                    hint: "CLI 二进制没有执行权限，在终端修复后重试",
+                    action: .openTerminal("chmod +x ~/.local/bin/qoderclicn-*"),
+                    title: "终端修复"
+                )
+            }
+            if has("未登录") || has("未进入会话") {
+                return Advice(hint: "在浏览器完成 Qoder CLI 授权后会自动恢复", action: .loginQoder, title: "去登录")
+            }
+            if has("未安装") || has("安装超时") || has("安装脚本") {
+                return Advice(hint: "需要官方 CLI 读取额度，安装后自动发起登录", action: .installQoder, title: "安装 CLI")
+            }
+            if has("超时") || has("timeout") || has("timed out") {
+                return Advice(hint: "CLI 响应慢，可立即重试或等下一轮自动采集", action: .retry, title: "重试")
+            }
+        case .claude:
+            if has("未登录") {
+                return Advice(
+                    hint: "在终端执行 claude /login 完成订阅登录",
+                    action: .openTerminal("claude /login"),
+                    title: "终端登录"
+                )
+            }
+            if has("未安装") || has("未找到") {
+                return Advice(hint: "先安装 Claude Code CLI 并订阅登录", action: .openWebsite, title: "安装说明")
+            }
+            if has("超时") || has("返回错误") || has("http") || has("connection") {
+                return Advice(hint: "服务暂时不可用，可立即重试", action: .retry, title: "重试")
+            }
+        case .codex:
+            if has("未找到") || has("未安装") {
+                return Advice(hint: "安装并登录 ChatGPT 桌面应用后才能读取额度", action: .openClient, title: "打开 ChatGPT")
+            }
+            if has("超时") || has("http") || has("connection") {
+                return Advice(hint: "网络或服务暂时不可用，可立即重试", action: .retry, title: "重试")
+            }
+        case .trae:
+            // 日志缺失与端口未就绪都指向「先把客户端开起来」，但落点不同：前者还要求登录。
+            if has("日志") {
+                return Advice(hint: "打开 Trae 并登录，再看一次额度面板即可产生积分记录", action: .openClient, title: "打开 Trae")
+            }
+            if has("未找到") || has("未能退出") || has("无法启动") || has("调试端口") {
+                return Advice(hint: "确认 Trae 已正常启动后重试", action: .openClient, title: "打开 Trae")
+            }
+        case .workbuddy:
+            if has("超时") || has("连接") || has("connection") {
+                return Advice(hint: "本地服务暂时不可用，可立即重试", action: .retry, title: "重试")
+            }
+        }
+        return Advice(hint: "采集失败原因已记入诊断日志，可查看或重试", action: .openDiagnostics, title: "诊断日志")
+    }
+}
+
 @MainActor
 final class UsageStore: ObservableObject {
     /// 一家供应商的运行态。名称、口径、采集节奏、客户端等静态属性都在 Providers 注册表里，
@@ -13,6 +108,8 @@ final class UsageStore: ObservableObject {
         var history: [UsageSample] = []
         var lastCollectedAt: Date?
         var isRefreshing = false
+        /// 这一家对当前账号不适用时的说明（按 API 计费等）；非 nil 时卡片渲染中性空状态。
+        var inapplicable: String?
     }
 
     @Published private var states: [UsageProvider: ProviderState] = [:]
@@ -103,6 +200,31 @@ final class UsageStore: ObservableObject {
     @Published private(set) var attentionSince: Date?
     @Published private(set) var mutedUntil: Date?
     @Published private(set) var notificationsDenied = false
+
+    /// Trae 自动跟随：Trae 刚启动且没带调试端口时，自动退出并带端口重启它。
+    /// 关掉后不再探测、不再重启；手动「立即重启」不受这个开关影响。
+    @Published var traeAutoFollowEnabled: Bool {
+        didSet { UserDefaults.standard.set(traeAutoFollowEnabled, forKey: "trae.autoFollow.enabled") }
+    }
+
+    /// 趋势图范围（天）。只影响曲线画多久，预测与日均仍按近 7 天口径算。
+    @Published var chartRange: Int {
+        didSet { UserDefaults.standard.set(chartRange, forKey: "ui.chart.range") }
+    }
+
+    /// 彻底停用的供应商：不采集、不提醒、不告警、不进菜单栏，Trae 也不再自动跟随。
+    /// 与「隐藏卡片」不同——隐藏只是面板不占高度，采集照旧；停用是真的不再碰这一家。
+    @Published var disabledProviders: Set<UsageProvider> {
+        didSet {
+            UserDefaults.standard.set(
+                Providers.disabledStorage(disabledProviders),
+                forKey: "ui.provider.disabled"
+            )
+        }
+    }
+
+    /// 第一次自动重启前问过用户没有。问过一次就不再问，避免每次开 Trae 都弹窗。
+    private static let traeAutoFollowConfirmedKey = "trae.autoFollow.confirmed"
 
     private lazy var notificationCenter = UNUserNotificationCenter.current()
 
@@ -201,12 +323,20 @@ final class UsageStore: ObservableObject {
         hiddenCards = Self.storedHiddenCards()
         menuBarStyle = MenuBarStyle(rawValue: UserDefaults.standard.string(forKey: "menuBar.style") ?? "") ?? .classic
         hotKeyEnabled = Self.storedFlag("hotkey.enabled")
+        traeAutoFollowEnabled = Self.storedFlag("trae.autoFollow.enabled")
+        chartRange = UsageAnalytics.normalizedChartRange(
+            UserDefaults.standard.integer(forKey: "ui.chart.range")
+        )
+        disabledProviders = Providers.disabled(
+            stored: UserDefaults.standard.stringArray(forKey: "ui.provider.disabled") ?? []
+        )
         let muteEpoch = UserDefaults.standard.double(forKey: "attention.mute.until")
         mutedUntil = muteEpoch > 0 ? Date(timeIntervalSince1970: muteEpoch) : nil
         for descriptor in Providers.all {
             states[descriptor.id] = ProviderState()
             menuBarVisibility[descriptor.id] = UserDefaults.standard.object(forKey: descriptor.menuBarDefaultsKey) as? Bool ?? descriptor.defaultInMenuBar
-            reminderVisibility[descriptor.id] = Self.storedFlag(descriptor.reminderDefaultsKey)
+            reminderVisibility[descriptor.id] = descriptor.supportsReminder
+                && Self.storedFlag(descriptor.reminderDefaultsKey)
         }
         Self.runMigrationsIfNeeded()
         loadCache()
@@ -255,11 +385,24 @@ final class UsageStore: ObservableObject {
 
     func result(for provider: UsageProvider) -> ProviderResult? { states[provider]?.result }
     func error(for provider: UsageProvider) -> String? { states[provider]?.error }
+
+    /// 错误卡的「怎么办」：只在确实处于错误态时给建议，避免给不适用/正常态乱配动作。
+    func advice(for provider: UsageProvider) -> ErrorAdvisor.Advice? {
+        guard let message = error(for: provider) else { return nil }
+        return ErrorAdvisor.advice(for: provider, message: message)
+    }
+    /// 非 nil 表示这一家对当前账号不适用（按 API 计费等），不是采集失败。
+    func inapplicableNote(for provider: UsageProvider) -> String? { states[provider]?.inapplicable }
     func history(for provider: UsageProvider) -> [UsageSample] { states[provider]?.history ?? [] }
     func lastCollectedAt(for provider: UsageProvider) -> Date? { states[provider]?.lastCollectedAt }
     func isRefreshing(_ provider: UsageProvider) -> Bool { states[provider]?.isRefreshing ?? false }
     func isShownInMenuBar(_ provider: UsageProvider) -> Bool { menuBarVisibility[provider] ?? true }
-    func isReminderEnabled(_ provider: UsageProvider) -> Bool { reminderVisibility[provider] ?? true }
+    /// 不支持提醒的供应商恒为关闭：旧版本可能已经把开关存成 true，但那种形态根本发不出通知。
+    /// 停用的供应商同样不再提醒。
+    func isReminderEnabled(_ provider: UsageProvider) -> Bool {
+        guard provider.descriptor.supportsReminder, !isProviderDisabled(provider) else { return false }
+        return reminderVisibility[provider] ?? true
+    }
 
     func menuBarBinding(for provider: UsageProvider) -> Binding<Bool> {
         Binding(
@@ -272,7 +415,11 @@ final class UsageStore: ObservableObject {
     }
 
     func reminderBinding(for provider: UsageProvider) -> Binding<Bool> {
-        Binding(
+        // 不支持提醒的供应商给一个恒为 false 的绑定：界面置灰，点不动，也不会把 true 写回默认项。
+        guard provider.descriptor.supportsReminder else {
+            return Binding(get: { false }, set: { _ in })
+        }
+        return Binding(
             get: { self.isReminderEnabled(provider) },
             set: { value in
                 self.reminderVisibility[provider] = value
@@ -310,6 +457,32 @@ final class UsageStore: ObservableObject {
         Binding(
             get: { !self.hiddenCards.contains(provider) },
             set: { self.setCardVisible(provider, $0) }
+        )
+    }
+
+    func isProviderDisabled(_ provider: UsageProvider) -> Bool { disabledProviders.contains(provider) }
+
+    /// 停用/恢复一家平台。停用后立刻重排提醒与关注摘要，不等下一个采集周期。
+    func setProviderDisabled(_ provider: UsageProvider, _ disabled: Bool) {
+        if disabled {
+            guard !disabledProviders.contains(provider) else { return }
+            disabledProviders.insert(provider)
+            // 清掉这一家的告警冷却与残留错误，重新启用时从干净状态开始布防。
+            UserDefaults.standard.removeObject(forKey: "alert.low.\(provider.rawValue).last")
+            states[provider]?.error = nil
+        } else {
+            guard disabledProviders.contains(provider) else { return }
+            disabledProviders.remove(provider)
+        }
+        refreshReminders()
+        recomputeAttention(now: Date())
+    }
+
+    /// 设置区开关的语义是「这家还在采集吗」，所以对停用状态取反。
+    func providerEnabledBinding(for provider: UsageProvider) -> Binding<Bool> {
+        Binding(
+            get: { !self.isProviderDisabled(provider) },
+            set: { self.setProviderDisabled(provider, !$0) }
         )
     }
 
@@ -404,6 +577,7 @@ final class UsageStore: ObservableObject {
         var items: [AttentionItem] = []
         if mutedUntil == nil {
             for provider in UsageProvider.allCases {
+                guard !isProviderDisabled(provider) else { continue }
                 guard let result = availableResult(for: provider) else { continue }
                 let input = usageInput(result)
                 if let item = warningItem(provider: provider, input: input) {
@@ -498,6 +672,8 @@ final class UsageStore: ObservableObject {
             )
         case .windowReset:
             return windowResetClaimItem(provider: provider, input: input, now: now)
+        case .none:
+            return nil
         }
     }
 
@@ -631,6 +807,8 @@ final class UsageStore: ObservableObject {
     }
 
     private func consume(_ run: CollectorRunner.RunResult, from target: CollectionTarget) {
+        // 采集在途时用户可能刚把这家停用：结果直接丢弃，不再写回状态。
+        guard !isProviderDisabled(target.provider) else { return }
         guard let output = run.output else {
             let message = run.error ?? "采集器运行失败"
             registerFailure(target, message: message)
@@ -660,10 +838,14 @@ final class UsageStore: ObservableObject {
         }
     }
 
-    /// 一批采集目标：跳过在途与仍在退避窗口里的供应商。
+    /// 一批采集目标：跳过停用、在途与仍在退避窗口里的供应商。
     private func targets(_ providers: [UsageProvider], force: Bool) -> [CollectionTarget] {
         providers
-            .filter { !self.isRefreshing($0) && (force || self.canCollect($0)) }
+            .filter {
+                !self.isProviderDisabled($0)
+                    && !self.isRefreshing($0)
+                    && (force || self.canCollect($0))
+            }
             .map { CollectionTarget(provider: $0) }
     }
 
@@ -799,8 +981,12 @@ final class UsageStore: ObservableObject {
     /// Trae 刚启动（<60 秒）且未带调试端口时自动重启补上端口；
     /// 已运行较久的进程不动——那时用户可能正跑着 agent 会话，留给手动处理。
     private func checkTraeAutoLive() async {
-        guard traeLivePhase == .idle else { return }
-        guard traeAutoFailures < 2 else { return }
+        // 关掉自动跟随就不再探测：省掉每 15 秒一次的 ps，也绝不会再动用户的 Trae。
+        guard TraeAutoFollowGate.allowsRestart(
+            enabled: traeAutoFollowEnabled && !isProviderDisabled(.trae),
+            busy: traeLivePhase != .idle,
+            failures: traeAutoFailures
+        ) else { return }
         // ps 探测放后台线程：readDataToEndOfFile 是同步阻塞调用，主线程跑会卡 UI
         let probe = Task.detached(priority: .utility) { () -> TraeProcess? in
             Self.traeMainProcess()
@@ -819,7 +1005,44 @@ final class UsageStore: ObservableObject {
             Diagnostics.record("trae-live", "Trae（PID \(pid)）已运行较久未带调试端口，跳过自动重启")
             return
         }
+        guard confirmTraeAutoFollowIfNeeded() else { return }
         runTraeRestart(reason: "检测到 Trae 刚启动未带调试端口，自动跟随", auto: true)
+    }
+
+    /// 第一次自动重启前问一次：重启会关掉 Trae，未保存的会话会丢。
+    /// 拒绝就直接关掉自动跟随，不在每次开 Trae 时反复弹窗。
+    private func confirmTraeAutoFollowIfNeeded() -> Bool {
+        let defaults = UserDefaults.standard
+        guard TraeAutoFollowGate.needsConfirmation(
+            enabled: traeAutoFollowEnabled,
+            confirmed: defaults.bool(forKey: Self.traeAutoFollowConfirmedKey)
+        ) else { return true }
+        guard Apps.confirm(
+            title: "允许 TokenTool 自动重启 Trae？",
+            info: """
+            实时采集需要 Trae 带调试端口启动。TokenTool 会在 Trae 刚启动时退出并重新打开它，\
+            未保存的会话可能丢失。
+
+            可以随时在「设置 → 采集」里关闭自动跟随，或改用「立即重启」。
+            """
+        ) else {
+            traeAutoFollowEnabled = false
+            Diagnostics.record("trae-live", "用户拒绝自动重启 Trae，已关闭自动跟随")
+            return false
+        }
+        defaults.set(true, forKey: Self.traeAutoFollowConfirmedKey)
+        return true
+    }
+
+    /// 手动启用实时采集：带确认，不受自动跟随开关影响；停用 Trae 时不提供这个动作。
+    func startTraeLiveNow() {
+        guard !isProviderDisabled(.trae) else { return }
+        guard traeLivePhase == .idle else { return }
+        guard Apps.confirm(
+            title: "重启 Trae 以启用实时采集？",
+            info: "TokenTool 会退出 Trae 并带调试端口重新启动它，未保存的会话可能丢失。"
+        ) else { return }
+        runTraeRestart(reason: "手动启用实时采集", auto: false)
     }
 
     private func runTraeRestart(reason: String, auto: Bool) {
@@ -993,6 +1216,8 @@ final class UsageStore: ObservableObject {
                 )
             case .windowReset:
                 scheduleWindowResetReminder(for: descriptor.id)
+            case .none:
+                break
             }
         }
     }
@@ -1054,6 +1279,18 @@ final class UsageStore: ObservableObject {
             collectorRetryAt[provider] = nil
             return
         }
+        if result.ok == false, result.inapplicable == true {
+            // 不是采集失败：这一家对当前账号本来就不适用（按 API 计费、没有订阅额度窗口）。
+            // 清掉旧数据与错误、渲染成中性空状态；不记退避、不写历史、不触发告警。
+            let note = result.note ?? "当前账号不适用"
+            if states[provider]?.inapplicable != note {
+                Diagnostics.record("collector", "\(provider.displayName) 当前账号不适用：\(note)")
+            }
+            states[provider]?.result = nil
+            states[provider]?.error = nil
+            states[provider]?.inapplicable = note
+            return
+        }
         guard result.ok == true else {
             let message = result.error
                 ?? (result.ok == nil ? "采集结果缺少状态字段，请升级应用" : "未知错误")
@@ -1086,6 +1323,7 @@ final class UsageStore: ObservableObject {
             states[provider]?.result = result
         }
         states[provider]?.error = nil
+        states[provider]?.inapplicable = nil
         if case .windowReset = provider.descriptor.claimReminder {
             scheduleWindowResetReminder(for: provider)
         }
@@ -1118,6 +1356,17 @@ final class UsageStore: ObservableObject {
             provider: provider,
             input: usageInput(result),
             samples: history(for: provider)
+        )
+    }
+
+    /// 趋势图序列：范围跟着用户选的档位走，预测与日均的口径不变。
+    func trendValues(for provider: UsageProvider) -> [Double] {
+        guard let result = result(for: provider), result.ok == true else { return [] }
+        return UsageAnalytics.trendValues(
+            provider: provider,
+            input: usageInput(result),
+            samples: history(for: provider),
+            days: chartRange
         )
     }
 
@@ -1489,6 +1738,7 @@ final class UsageStore: ObservableObject {
     func refreshStaleForPanel() {
         let now = Date()
         for provider in Providers.panelRefreshProviders {
+            guard !isProviderDisabled(provider) else { continue }
             guard let at = lastCollectedAt(for: provider),
                   now.timeIntervalSince(at) >= provider.descriptor.refreshInterval else { continue }
             refresh([provider])
@@ -1536,7 +1786,7 @@ extension UsageStore {
     }
 
     private func menuBarMetric(for descriptor: ProviderDescriptor) -> MenuBarMetric? {
-        guard isShownInMenuBar(descriptor.id) else { return nil }
+        guard isShownInMenuBar(descriptor.id), !isProviderDisabled(descriptor.id) else { return nil }
         let result = result(for: descriptor.id)
         let ok = result?.ok == true
         let value: String
@@ -1600,6 +1850,7 @@ extension UsageStore {
     }
 
     private func tooltipLine(for descriptor: ProviderDescriptor) -> String {
+        if isProviderDisabled(descriptor.id) { return "\(descriptor.displayName) 已停用" }
         let result = result(for: descriptor.id)
         if descriptor.isPercent {
             guard result?.ok == true, let window = result?.primaryWindow else {

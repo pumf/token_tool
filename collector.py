@@ -40,6 +40,20 @@ def fail(message: str, transient: bool = False) -> dict:
     return payload
 
 
+def inapplicable(message: str) -> dict:
+    """这一家对当前账号本来就不适用（例如按 API 计费、没有订阅额度窗口）。
+
+    与 fail 区分开：这不是采集失败，不该红字报错、不该退避重试、更不该每个周期刷诊断日志；
+    界面渲染成中性的「不适用」空状态。
+    """
+    return {
+        "ok": False,
+        "inapplicable": True,
+        "note": str(message)[:400],
+        "updatedAt": int(time.time()),
+    }
+
+
 def number(value, default=0.0) -> float:
     try:
         return float(str(value).replace(",", ""))
@@ -938,7 +952,8 @@ def collect_claude() -> dict:
     windows = claude_usage_windows(strip_ansi(str(payload.get("result") or "")))
     if not windows:
         # 走 API key 或中继计费时 /usage 只报本次会话花费，没有订阅额度窗口。
-        return fail("Claude Code 按 API 计费，没有订阅额度窗口")
+        # 这不是采集失败：按「不适用」上报，界面给中性空状态而不是红字错误。
+        return inapplicable("Claude Code 按 API 计费，没有订阅额度窗口")
     return {
         "ok": True,
         "plan": "unknown",
@@ -1685,6 +1700,7 @@ _trae_last_restart_attempt = 0
 
 
 def collect_trae() -> dict:
+    global _trae_last_restart_attempt
     now = int(time.time())
     # 实时优先：调试端口在线就能通过 fetch API 拿到完整 usage 数据。
     if TRAE_CDP_ENABLED:
