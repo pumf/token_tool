@@ -29,8 +29,12 @@ package() {
     # 没有这个软链接，DMG 窗口里就没有「拖到 Applications」的目标，只能自己另开 Finder。
     ln -s /Applications "$stage/Applications"
     codesign --verify --deep --strict "$stage/TokenTool.app"
-    hdiutil create -quiet -volname TokenTool -srcfolder "$stage" -ov -format UDZO "$OUT/${base}.dmg"
-    ditto -c -k --keepParent "$stage/TokenTool.app" "$OUT/${base}.zip"
+    # 文件系统固定 HFS+：新版 macOS 的 hdiutil 默认建 APFS 镜像，旧版 macOS（尤其 Intel 老机器）
+    # 挂载 APFS 镜像有兼容风险；HFS+ 全版本可挂。
+    hdiutil create -quiet -volname TokenTool -srcfolder "$stage" -ov -format UDZO -fs HFS+ "$OUT/${base}.dmg"
+    # --norsrc 去掉扩展属性转成的 AppleDouble（._*）文件：没有它，第三方解压工具会把这些文件
+    # 落进 .app 里，破坏代码签名校验，用户看到「已损坏，无法打开」。
+    ditto -c -k --keepParent --norsrc "$stage/TokenTool.app" "$OUT/${base}.zip"
     rm -rf "$stage"
 }
 

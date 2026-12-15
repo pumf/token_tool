@@ -1340,11 +1340,20 @@ struct MenuContent: View {
                         .font(.system(size: 11, weight: .semibold))
                     Text(updateSubtitle)
                         .font(Token.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(updates.installFailure == nil ? Color.secondary : Theme.warning)
                         .fixedSize(horizontal: false, vertical: true)
                         .lineLimit(2)
                 }
                 Spacer(minLength: Token.spaceTight)
+                if let failure = updates.installFailure, let dmg = updates.readyInstallerURL {
+                    Button("打开安装包") {
+                        NSWorkspace.shared.open(dmg)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .font(.system(size: 10, weight: .medium))
+                    .help("自动安装失败（\(failure)）。点这里直接打开已下载的安装包，把 TokenTool 拖进「应用程序」即可")
+                }
                 Button(updates.primaryActionTitle) {
                     updates.performPrimaryAction()
                 }
@@ -1412,6 +1421,9 @@ struct MenuContent: View {
         case .installing:
             return "正在挂载并替换 /Applications 里的 TokenTool…"
         case .ready(_, _, let verified):
+            if let failure = updates.installFailure {
+                return "自动安装失败：\(failure) · 可重试，或点「打开安装包」手动拖进「应用程序」"
+            }
             guard verified else {
                 return "未找到校验值，SHA-256 未校验 · 需确认后才会打开"
             }

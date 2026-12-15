@@ -4,7 +4,7 @@ macOS 顶部菜单栏的 AI 额度监控工具，实时查看 **Qoder**、**Work
 
 无 Dock 图标、无后台常驻窗口，点击菜单栏即可展开详情（右键直接给「立即刷新 / 展开面板 / 打开诊断日志 / 退出」），也可以按全局快捷键 `⌥⇧T` 随时开合；面板内支持 `⌘R` 刷新、`⌘,` 设置、`Esc` 关闭与 `⌥↑` / `⌥↓` 调卡片顺序。五家平台可独立控制是否显示在菜单栏、菜单栏有三种显示样式可切换，并可直接打开对应客户端或官网，还支持每日领取与额度重置提醒。需要留意的事情会直接在菜单栏和面板顶部显示，不依赖系统通知。项目以 **MIT** 协议开源，并内置版本检查与「校验通过后一键安装并重启」。
 
-当前版本：**1.8.13**（build 37） · 许可证：[MIT](LICENSE) · 源码：[GitHub](https://github.com/pumf/token_tool) · 宣传站：[tokentool-19u6gg8f8fg.qoder.zone](https://tokentool-19u6gg8f8fg.qoder.zone)
+当前版本：**1.8.14**（build 38） · 许可证：[MIT](LICENSE) · 源码：[GitHub](https://github.com/pumf/token_tool) · 宣传站：[tokentool-19u6gg8f8fg.qoder.zone](https://tokentool-19u6gg8f8fg.qoder.zone)
 
 ## 界面预览
 
@@ -219,11 +219,11 @@ Codex 的预测速度按窗口长度选择口径。周、月度这类天级以�
 
 | Mac 类型 | 安装包 |
 | --- | --- |
-| Apple Silicon（M1 / M2 / M3 / M4…） | [`TokenTool-1.8.12-arm64.dmg`](https://github.com/pumf/token_tool/releases/download/v1.8.12/TokenTool-1.8.12-arm64.dmg) / [`.zip`](https://github.com/pumf/token_tool/releases/download/v1.8.12/TokenTool-1.8.12-arm64.zip) |
-| Intel（x86_64） | [`TokenTool-1.8.12-x86_64.dmg`](https://github.com/pumf/token_tool/releases/download/v1.8.12/TokenTool-1.8.12-x86_64.dmg) / [`.zip`](https://github.com/pumf/token_tool/releases/download/v1.8.12/TokenTool-1.8.12-x86_64.zip) |
-| 不确定 / 通用版本 | [`TokenTool-1.8.12.dmg`](https://github.com/pumf/token_tool/releases/download/v1.8.12/TokenTool-1.8.12.dmg) / [`.zip`](https://github.com/pumf/token_tool/releases/download/v1.8.12/TokenTool-1.8.12.zip) |
+| Apple Silicon（M1 / M2 / M3 / M4…） | [`TokenTool-1.8.14-arm64.dmg`](https://github.com/pumf/token_tool/releases/download/v1.8.14/TokenTool-1.8.14-arm64.dmg) / [`.zip`](https://github.com/pumf/token_tool/releases/download/v1.8.14/TokenTool-1.8.14-arm64.zip) |
+| Intel（x86_64） | [`TokenTool-1.8.14-x86_64.dmg`](https://github.com/pumf/token_tool/releases/download/v1.8.14/TokenTool-1.8.14-x86_64.dmg) / [`.zip`](https://github.com/pumf/token_tool/releases/download/v1.8.14/TokenTool-1.8.14-x86_64.zip) |
+| 不确定 / 通用版本 | [`TokenTool-1.8.14.dmg`](https://github.com/pumf/token_tool/releases/download/v1.8.14/TokenTool-1.8.14.dmg) / [`.zip`](https://github.com/pumf/token_tool/releases/download/v1.8.14/TokenTool-1.8.14.zip) |
 
-各安装包的 SHA-256 见同一 Release 下的 [`SHA256SUMS`](https://github.com/pumf/token_tool/releases/download/v1.8.12/SHA256SUMS)。
+各安装包的 SHA-256 见同一 Release 下的 [`SHA256SUMS`](https://github.com/pumf/token_tool/releases/download/v1.8.14/SHA256SUMS)。
 
 不确定芯片类型时，点击左上角苹果菜单 →「关于本机」，查看「芯片」一栏：Apple M 系列选 `arm64`，Intel 选 `x86_64`。
 
@@ -397,6 +397,13 @@ defaults delete com.local.tokentool 2>/dev/null
 ```
 
 ## 版本记录
+
+### 1.8.14
+
+> 2026-12-15 发布（build 38）。
+
+- **修复 Intel 版无法安装 / 应用内更新点「安装并重启」闪一下回原样**：一是在 macOS 26 上打包时 `hdiutil` 默认把 DMG 建成 APFS 分区，旧版 macOS（尤其 Intel 老机器）挂载 APFS 镜像存在兼容风险，现固定 `-fs HFS+`；二是 ZIP 里不再夹带 `._*` AppleDouble 文件（由 `com.apple.provenance` 扩展属性生成），第三方解压工具会把它们落进 `.app` 破坏签名，导致「已损坏，无法打开」，现用 `ditto --norsrc`；三是自动安装失败后原先只把原因写进诊断日志、横幅照旧显示「安装并重启」，现在横幅直接显示失败原因（红色），并多一个「打开安装包」按钮可直接挂载已下载的 DMG 手动拖入「应用程序」。`hdiutil` / `ditto` / `codesign` 失败时的输出尾部也一并带进错误文案，便于排查。
+- **安装章节链接更新**：顶部安装包链接从 1.8.12 同步到当前版本。
 
 ### 1.8.13
 
@@ -725,7 +732,7 @@ defaults delete com.local.tokentool 2>/dev/null
 | 源码仓库 | <https://github.com/pumf/token_tool> |
 | 问题反馈 | <https://github.com/pumf/token_tool/issues> |
 | 版本发布 | <https://github.com/pumf/token_tool/releases> |
-| 当前版本 | 1.8.13（build 37） |
+| 当前版本 | 1.8.14（build 38） |
 
 欢迎提交 Issue 与 Pull Request。应用内的「检查更新」会读取 GitHub Releases 的最新版本，不会上传任何本地数据。
 

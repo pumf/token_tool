@@ -265,7 +265,10 @@ enum UpdateInstaller {
         }
         let text = (try? Data(contentsOf: outputURL)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
         guard process.terminationStatus == 0 else {
-            throw Failure(message: "\(tool) 失败（\(process.terminationStatus)）")
+            let detail = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let tail = String(detail.suffix(160)).replacingOccurrences(of: "\n", with: " ")
+            let suffix = tail.isEmpty ? "" : "：\(tail)"
+            throw Failure(message: "\(tool) 失败（\(process.terminationStatus)）\(suffix)")
         }
         return text
     }
@@ -332,6 +335,19 @@ final class UpdateChecker: ObservableObject {
     var canAutoInstall: Bool {
         guard case .ready(_, _, let verified) = state else { return false }
         return UpdateInstaller.canInstall(bundleURL: Bundle.main.bundleURL, verified: verified)
+    }
+
+    /// 自动安装失败的原因。安装失败后状态会退回 `.ready`，此时 `lastError` 里有错误原文，
+    /// 横幅需要把它显示出来——否则按钮闪一下回到原样，用户完全不知道发生了什么。
+    var installFailure: String? {
+        guard case .ready = state else { return nil }
+        return lastError
+    }
+
+    /// 已下载好的安装包地址（`.ready` 状态下才有），供「打开安装包」兜底用。
+    var readyInstallerURL: URL? {
+        guard case .ready(_, let url, _) = state else { return nil }
+        return url
     }
 
     var primaryActionTitle: String {
@@ -454,7 +470,8 @@ final class UpdateChecker: ObservableObject {
                     try UpdateInstaller.install(dmg: dmg, replacing: destination, expectedVersion: expectedVersion)
                     return nil
                 } catch {
-                    return (error as? UpdateInstaller.Failure)?.message ?? "自动安装失败"
+                    return (error as? UpdateInstaller.Failure)?.message
+                        ?? "自动安装失败：\(error.localizedDescription)"
                 }
             }.value
             if let outcome {
