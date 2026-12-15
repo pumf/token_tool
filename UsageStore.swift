@@ -227,21 +227,16 @@ final class UsageStore: ObservableObject {
     private static let traeAutoFollowConfirmedKey = "trae.autoFollow.confirmed"
 
     private lazy var notificationCenter = UNUserNotificationCenter.current()
+    /// 历史与缓存的编码/写盘都交给它的串行后台队列，主线程只交出快照。
+    private let writer = LocalDataWriter()
 
-    private static var cacheURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("TokenTool/cache.json")
-    }
+    private static var cacheURL: URL { LocalDataWriter.defaultDirectory.appendingPathComponent("cache.json") }
 
-    private static var historyURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("TokenTool/history.json")
-    }
+    private static var historyURL: URL { LocalDataWriter.defaultDirectory.appendingPathComponent("history.json") }
 
     /// 每次写入前轮换出来的上一份历史，主文件损坏时用它回退。
     private static var historyBackupURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("TokenTool/history.json.bak")
+        LocalDataWriter.defaultDirectory.appendingPathComponent("history.json.bak")
     }
 
     private var refreshTimers: [Timer] = []
@@ -376,7 +371,10 @@ final class UsageStore: ObservableObject {
         ) { [weak self] _ in
             // 闭包明确跑在 .main 队列，用 assumeIsolated 满足主 actor 隔离检查。
             MainActor.assumeIsolated {
-                self?.flushHistoryNow()
+                guard let self else { return }
+                self.flushHistoryNow()
+                // 写入已挪到后台串行队列：退出前等它把在途的历史与缓存写完。
+                self.writer.flushSync()
             }
         }
     }
@@ -1468,32 +1466,13 @@ final class UsageStore: ObservableObject {
         guard historyDirty else { return }
         historyDirty = false
         historyNextFlushAt = Date().addingTimeInterval(300)
-        saveHistory()
-    }
-
-    private func saveHistory() {
         let snapshot = HistorySnapshot(
             samples: Providers.all.reduce(into: [:]) { partial, descriptor in
                 partial[descriptor.id] = history(for: descriptor.id)
             }
         )
-        guard let data = LocalData.encodeHistory(snapshot) else {
-            Diagnostics.record("history", "历史编码失败，本轮未写入")
-            return
-        }
-        let manager = FileManager.default
-        let directory = Self.historyURL.deletingLastPathComponent()
-        do {
-            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
-            // 每次覆盖前先轮换一份备份：写入被中断时最多退回上一份，不会两个文件一起坏。
-            if manager.fileExists(atPath: Self.historyURL.path) {
-                try? manager.removeItem(at: Self.historyBackupURL)
-                try manager.copyItem(at: Self.historyURL, to: Self.historyBackupURL)
-            }
-            try data.write(to: Self.historyURL, options: .atomic)
-        } catch {
-            Diagnostics.record("history", "历史写入失败：\(error.localizedDescription)")
-        }
+        // 主线程序列化快照（数组写时复制，后台只读这份快照），编码与写盘在后台队列完成。
+        writer.writeHistory(snapshot)
     }
 
     private func seedHistoryFromCache() {
@@ -1766,17 +1745,7 @@ final class UsageStore: ObservableObject {
                 snapshot.collectedAt[descriptor.id] = at
             }
         }
-        guard let data = LocalData.encodeCache(snapshot) else {
-            Diagnostics.record("cache", "缓存编码失败")
-            return
-        }
-        do {
-            let directory = Self.cacheURL.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: Self.cacheURL, options: .atomic)
-        } catch {
-            Diagnostics.record("cache", "缓存写入失败：\(error.localizedDescription)")
-        }
+        writer.writeCache(snapshot)
     }
 }
 

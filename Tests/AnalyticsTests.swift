@@ -698,6 +698,29 @@ struct AnalyticsSuite {
             expectEqual(UsageAnalytics.windowText(45), "45 分钟")
             expectEqual(UsageAnalytics.windowText(0), "额度")
         }
+        test("积分千分位与小数位互不影响") {
+            expectEqual(Format.credits(1234.6), "1,235")
+            expectEqual(Format.credits(1234.5678, digits: 2), "1,234.57")
+            // 上一次 digits: 2 不能污染下一次默认取整（旧实现改共享 NumberFormatter 的状态）。
+            expectEqual(Format.credits(1234.2), "1,234")
+            expectEqual(Format.credits(nil), "--")
+            expectEqual(Format.credits(.nan), "--")
+            expectEqual(Format.credits(.infinity), "--")
+        }
+        test("时间与重置时间格式稳定") {
+            let calendar = Calendar.current
+            let now = Date()
+            let currentYear = calendar.component(.year, from: now)
+            let sameYear = calendar.date(from: DateComponents(year: currentYear, month: 6, day: 1, hour: 8, minute: 30))!
+            expectEqual(Format.time(sameYear), "08:30")
+            expectEqual(Format.time(nil), "--")
+            expectEqual(Format.monthDay(sameYear), "6/1")
+            expectEqual(Format.reset(Int(sameYear.timeIntervalSince1970)), "6月1日 08:30")
+            let otherYear = calendar.date(from: DateComponents(year: currentYear - 1, month: 6, day: 1, hour: 8, minute: 30))!
+            expectEqual(Format.reset(Int(otherYear.timeIntervalSince1970)), "\(currentYear - 1)年6月1日 08:30")
+            expectEqual(Format.reset(nil), "--")
+            expectEqual(Format.reset(0), "--")
+        }
     }
 
     // MARK: 采样
@@ -1170,6 +1193,111 @@ struct AnalyticsSuite {
         test("读不出来的文件返回 nil，交给上层回退备份") {
             expectNil(LocalData.decodeCache(data("not json at all")))
             expectNil(LocalData.decodeHistory(data("{")))
+        }
+        test("LocalDataWriter：写入历史并轮换备份") {
+            let dir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("tokentool-tests-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let writer = LocalDataWriter(directory: dir)
+            let mainURL = dir.appendingPathComponent("history.json")
+            let backupURL = dir.appendingPathComponent("history.json.bak")
+
+            let first = HistorySnapshot(samples: [.qoder: [
+                UsageSample(at: 100, remaining: 10, total: 20, remainingPercent: 50, windows: nil),
+            ]])
+            writer.writeHistory(first)
+            writer.flushSync()
+            check(FileManager.default.fileExists(atPath: mainURL.path), "首次写入后主文件不存在")
+            check(!FileManager.default.fileExists(atPath: backupURL.path), "首次写入不该凭空生出备份")
+
+            let second = HistorySnapshot(samples: [.qoder: [
+                UsageSample(at: 200, remaining: 7, total: 20, remainingPercent: 35, windows: nil),
+            ]])
+            writer.writeHistory(second)
+            writer.flushSync()
+            let main = LocalData.decodeHistory((try? Data(contentsOf: mainURL)) ?? Data())
+            let backup = LocalData.decodeHistory((try? Data(contentsOf: backupURL)) ?? Data())
+            expectEqual(main?.samples[.qoder]?.last?.at, 200)
+            expectEqual(main?.samples[.qoder]?.last?.remainingPercent, 35)
+            expectEqual(backup?.samples[.qoder]?.last?.at, 100)
+        }
+        test("LocalDataWriter：连续写入按调用顺序落盘，最终文件是最后一次快照") {
+            let dir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("tokentool-tests-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let writer = LocalDataWriter(directory: dir)
+            for at in 1...3 {
+                let snapshot = HistorySnapshot(samples: [.workbuddy: [
+                    UsageSample(at: at, remaining: Double(at), total: 10, remainingPercent: nil, windows: nil),
+                ]])
+                writer.writeHistory(snapshot)
+            }
+            writer.flushSync()
+            let mainURL = dir.appendingPathComponent("history.json")
+            let backupURL = dir.appendingPathComponent("history.json.bak")
+            let main = LocalData.decodeHistory((try? Data(contentsOf: mainURL)) ?? Data())
+            let backup = LocalData.decodeHistory((try? Data(contentsOf: backupURL)) ?? Data())
+            expectEqual(main?.samples[.workbuddy]?.last?.at, 3)
+            expectEqual(backup?.samples[.workbuddy]?.last?.at, 2)
+        }
+        test("LocalDataWriter：缓存写入可被读回，目录不可写时不崩溃") {
+            let dir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("tokentool-tests-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let writer = LocalDataWriter(directory: dir)
+            let snapshot = CacheSnapshot(
+                results: [.qoder: LocalData.decodeCache(data(
+                    #"{"version":2,"providers":{"qoder":{"ok":true,"remaining":12,"total":34,"updatedAt":99}},"lastAt":{"qoder":99}}"#
+                ))!.results[.qoder]!],
+                collectedAt: [.qoder: Date(timeIntervalSince1970: 99)]
+            )
+            writer.writeCache(snapshot)
+            writer.flushSync()
+            let cacheURL = dir.appendingPathComponent("cache.json")
+            let decoded = LocalData.decodeCache((try? Data(contentsOf: cacheURL)) ?? Data())
+            expectEqual(decoded?.results[.qoder]?.remaining, 12)
+            expectEqual(decoded?.collectedAt[.qoder], Date(timeIntervalSince1970: 99))
+
+            // 用一个普通文件占住「目录」路径：写入失败只该记诊断日志，不能崩。
+            let blocked = FileManager.default.temporaryDirectory
+                .appendingPathComponent("tokentool-tests-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: blocked) }
+            try? Data("x".utf8).write(to: blocked)
+            let failing = LocalDataWriter(directory: blocked)
+            failing.writeHistory(HistorySnapshot())
+            failing.flushSync()
+            check(!FileManager.default.fileExists(atPath: blocked.appendingPathComponent("history.json").path),
+                  "目录不可写时不该写出文件")
+        }
+        test("LocalDataWriter：大快照的编码写盘不占主线程") {
+            let dir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("tokentool-tests-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            // 4 家 × 25,000 样本 ≈ 10 万条（5 分钟采样跑满 90 天的量级）。
+            let samples = (0..<25_000).map { index in
+                UsageSample(
+                    at: index * 300,
+                    remaining: Double(index % 1000),
+                    total: 1000,
+                    remainingPercent: Double(index % 100) / 100,
+                    windows: nil
+                )
+            }
+            let big = HistorySnapshot(samples: [.qoder: samples, .workbuddy: samples, .codex: samples, .trae: samples])
+            let writer = LocalDataWriter(directory: dir)
+            let started = Date()
+            writer.writeHistory(big)
+            let callElapsed = Date().timeIntervalSince(started)
+            check(callElapsed < 0.05, "writeHistory 调用耗时 \(Int(callElapsed * 1000)) ms，仍在主线程做了同步工作")
+            writer.flushSync()
+            let mainURL = dir.appendingPathComponent("history.json")
+            let size = (try? FileManager.default.attributesOfItem(atPath: mainURL.path)[.size] as? Int) ?? nil
+            check((size ?? 0) > 1_000_000, "大快照写出的 history.json 仅 \(size ?? 0) 字节")
+            let decodeStart = Date()
+            let decoded = LocalData.decodeHistory((try? Data(contentsOf: mainURL)) ?? Data())
+            let decodeElapsed = Date().timeIntervalSince(decodeStart)
+            expectEqual(decoded?.samples[.qoder]?.count, 25_000)
+            print("  · 10 万样本历史：异步调用 \(Int(callElapsed * 1000)) ms，解码 \(Int(decodeElapsed * 1000)) ms")
         }
     }
 

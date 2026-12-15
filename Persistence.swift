@@ -150,3 +150,74 @@ enum LocalData {
         Providers.all.first { $0.collectorKey == key }?.id
     }
 }
+
+/// 本地数据写入器：编码、备份轮换与写盘都在一条串行后台队列上完成，
+/// 主线程只负责交出一份 Sendable 快照后立即返回。串行队列同时保证写入顺序与调用顺序一致。
+final class LocalDataWriter {
+    /// 默认数据目录：Application Support/TokenTool；测试可注入临时目录。
+    static var defaultDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("TokenTool", isDirectory: true)
+    }
+
+    private let queue = DispatchQueue(label: "com.local.tokentool.localdata", qos: .utility)
+    private let directory: URL
+    private let historyURL: URL
+    private let historyBackupURL: URL
+    private let cacheURL: URL
+
+    init(directory: URL? = nil) {
+        let base = directory ?? Self.defaultDirectory
+        self.directory = base
+        self.historyURL = base.appendingPathComponent("history.json")
+        self.historyBackupURL = base.appendingPathComponent("history.json.bak")
+        self.cacheURL = base.appendingPathComponent("cache.json")
+    }
+
+    /// 异步落盘历史：编码、备份轮换、原子写都在后台队列。
+    func writeHistory(_ snapshot: HistorySnapshot) {
+        queue.async { [self] in persistHistory(snapshot) }
+    }
+
+    /// 异步落盘缓存：体积小，但与历史共用串行队列，顺序可控。
+    func writeCache(_ snapshot: CacheSnapshot) {
+        queue.async { [self] in persistCache(snapshot) }
+    }
+
+    /// 等待队列里已排队的写入全部完成（退出前调用，保证最后几分钟样本不丢）。
+    func flushSync() {
+        queue.sync {}
+    }
+
+    private func persistHistory(_ snapshot: HistorySnapshot) {
+        guard let data = LocalData.encodeHistory(snapshot) else {
+            Diagnostics.record("history", "历史编码失败，本轮未写入")
+            return
+        }
+        let manager = FileManager.default
+        do {
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+            // 每次覆盖前先轮换一份备份：写入被中断时最多退回上一份，不会两个文件一起坏。
+            if manager.fileExists(atPath: historyURL.path) {
+                try? manager.removeItem(at: historyBackupURL)
+                try manager.copyItem(at: historyURL, to: historyBackupURL)
+            }
+            try data.write(to: historyURL, options: .atomic)
+        } catch {
+            Diagnostics.record("history", "历史写入失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func persistCache(_ snapshot: CacheSnapshot) {
+        guard let data = LocalData.encodeCache(snapshot) else {
+            Diagnostics.record("cache", "缓存编码失败")
+            return
+        }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: cacheURL, options: .atomic)
+        } catch {
+            Diagnostics.record("cache", "缓存写入失败：\(error.localizedDescription)")
+        }
+    }
+}
