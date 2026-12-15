@@ -1066,7 +1066,9 @@ struct MenuContent: View {
                 Text("AI 余量")
                     .font(.system(size: 16, weight: .bold))
                 if !store.minimalMode {
-                    Text(store.panelProviders.map(\.displayName).joined(separator: " · "))
+                    // 用不换行空格拼接：「Claude Code」「WorkBuddy」这类名字不允许被折行拆开。
+                    Text(store.panelProviders.map { $0.displayName.replacingOccurrences(of: " ", with: "\u{00A0}") }
+                            .joined(separator: " · "))
                         .font(Token.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -1696,7 +1698,8 @@ struct MenuContent: View {
             Text(minimalCaption(provider))
                 .font(Token.caption)
                 .foregroundStyle(minimalIsLow(provider) ? Theme.warning : Color.secondary)
-                .frame(width: 48, alignment: .trailing)
+                // 11pt 下「34% 剩余」比原来的 48pt 宽，留 60pt 才不会被截成「34%…」。
+                .frame(width: 60, alignment: .trailing)
                 .lineLimit(1)
         }
         .frame(height: 30)
