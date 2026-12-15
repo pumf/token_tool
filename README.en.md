@@ -10,6 +10,7 @@ A lightweight macOS menu bar app that shows your remaining AI quotas at a glance
   - `TokenTool --status` prints the cached quota snapshot as JSON.
   - `open "tokentool://show"` / `open "tokentool://refresh"`.
   - Settings live in a dedicated window (`⌘,`).
+- **Chinese / English UI**: pick Follow System / Simplified Chinese / English under Settings → Interface → Language. The app restarts to apply every string (408 embedded translations, untranslated keys fall back to Chinese); history and cache are preserved.
 
 ## Build & test
 

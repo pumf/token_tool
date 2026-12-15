@@ -65,7 +65,7 @@ enum UsageExport {
     @MainActor
     static func save(_ samples: [UsageProvider: [UsageSample]], days: Int) {
         let panel = NSSavePanel()
-        panel.title = "导出用量历史"
+        panel.title = L("导出用量历史")
         panel.nameFieldStringValue = "TokenTool-usage-\(days)d-\(dateStamp()).csv"
         panel.allowedContentTypes = [.commaSeparatedText]
         panel.canCreateDirectories = true
@@ -78,7 +78,7 @@ enum UsageExport {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         } catch {
             let alert = NSAlert()
-            alert.messageText = "导出失败"
+            alert.messageText = L("导出失败")
             alert.informativeText = error.localizedDescription
             alert.alertStyle = .warning
             alert.runModal()

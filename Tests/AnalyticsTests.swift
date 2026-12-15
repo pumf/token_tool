@@ -149,6 +149,9 @@ private func monthOffset(_ days: Double) -> Date {
 @main
 struct AnalyticsSuite {
     static func main() {
+        // 断言里的中文期望值依赖 L() 输出原文，锁定中文避免英文系统下误报。
+        UserDefaults.standard.set(AppLanguage.zhCN.rawValue, forKey: Localization.storeKey)
+        runLocalization()
         runCurrentPercent()
         runPrune()
         runInsight()
@@ -173,6 +176,45 @@ struct AnalyticsSuite {
 
         print("\n\(checks) 项断言，\(failures) 项失败")
         exit(failures == 0 ? 0 : 1)
+    }
+
+    // MARK: 本地化
+
+    static func runLocalization() {
+        test("中文模式返回原文，不查表") {
+            UserDefaults.standard.set(AppLanguage.zhCN.rawValue, forKey: Localization.storeKey)
+            check(L("额度") == "额度", "中文模式不应翻译")
+            check(L("余额 %@", 42) == "余额 42", "中文插值未正确替换")
+        }
+        test("英文模式查表并替换占位符") {
+            UserDefaults.standard.set(AppLanguage.english.rawValue, forKey: Localization.storeKey)
+            check(L("额度") == "Credits", "英文模式应查表，实际 \(L("额度"))")
+            check(L("余额 %@", 42) == "Balance 42", "英文插值模板错误，实际 \(L("余额 %@", 42))")
+            check(L("设置") == "Settings", "设置未翻译")
+        }
+        test("缺译回退中文，参数仍替换") {
+            UserDefaults.standard.set(AppLanguage.english.rawValue, forKey: Localization.storeKey)
+            check(L("不存在的文案键 %@", "X") == "不存在的文案键 X", "缺译应回退原文")
+        }
+        test("跟随系统按偏好语言判定") {
+            check(AppLanguage.system.resolvedIsEnglish == !Locale.preferredLanguages.first!.lowercased().hasPrefix("zh"),
+                  "系统语言判定不一致")
+            check(AppLanguage.english.resolvedIsEnglish, "English 应为英文")
+            check(!AppLanguage.zhCN.resolvedIsEnglish, "简体中文不应为英文")
+        }
+        test("译文表覆盖所有已接入文案且占位符数量一致") {
+            // 逐条校验表项：value 的 %@ 数量必须等于 key，否则运行时会错位。
+            var bad: [String] = []
+            for (key, value) in Localization.table {
+                let keySlots = key.components(separatedBy: "%@").count - 1
+                let valueSlots = value.components(separatedBy: "%@").count - 1
+                if keySlots != valueSlots { bad.append("\(key) → \(value)") }
+            }
+            check(bad.isEmpty, "占位符数量不匹配：\(bad.prefix(3).joined(separator: "; "))")
+            check(Localization.table.count >= 400, "译文表条目过少：\(Localization.table.count)")
+        }
+        // 恢复中文，避免影响后续断言里的中文期望值。
+        UserDefaults.standard.set(AppLanguage.zhCN.rawValue, forKey: Localization.storeKey)
     }
 
     // MARK: currentPercent

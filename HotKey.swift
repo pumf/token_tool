@@ -29,10 +29,10 @@ final class GlobalHotKey {
         )
         if status == noErr {
             hotKeyRef = ref
-            Diagnostics.record("hotkey", "⌥⇧T 全局快捷键已注册")
+            Diagnostics.record("hotkey", L("⌥⇧T 全局快捷键已注册"))
             return true
         }
-        Diagnostics.record("hotkey", "⌥⇧T 注册失败（\(status)），组合键可能被其他应用占用")
+        Diagnostics.record("hotkey", L("⌥⇧T 注册失败（%@），组合键可能被其他应用占用", status))
         return false
     }
 
@@ -72,7 +72,7 @@ final class GlobalHotKey {
             &handlerRef
         )
         if status != noErr {
-            Diagnostics.record("hotkey", "快捷键事件安装失败（\(status)）")
+            Diagnostics.record("hotkey", L("快捷键事件安装失败（%@）", status))
         }
     }
 

@@ -70,6 +70,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in self?.settingsWindow?.show() }
         })
+        // 语言切换：重建通知分类（action 标题）/菜单栏图标。视图侧由 @ObservedObject 自行刷新。
+        intentObservers.append(NotificationCenter.default.addObserver(
+            forName: Localization.changeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.configureNotificationCategories(UNUserNotificationCenter.current())
+                self.menuBar?.updateTitle()
+            }
+        })
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -94,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 actions: [
                     UNNotificationAction(
                         identifier: NotificationCategory.openAction(for: descriptor.id),
-                        title: "打开 \(descriptor.clientName)",
+                        title: L("打开 %@", descriptor.clientName),
                         options: []
                     ),
                 ],
@@ -254,24 +264,24 @@ final class MenuBarController: NSObject, NSPopoverDelegate, NSMenuDelegate {
     /// 否则挂着菜单期间左键也会变成弹菜单。
     private func showStatusMenu() {
         let menu = NSMenu()
-        let refresh = NSMenuItem(title: "立即刷新", action: #selector(menuRefresh), keyEquivalent: "r")
+        let refresh = NSMenuItem(title: L("立即刷新"), action: #selector(menuRefresh), keyEquivalent: "r")
         refresh.target = self
         menu.addItem(refresh)
-        let panel = NSMenuItem(title: "展开面板", action: #selector(menuTogglePanel), keyEquivalent: "")
+        let panel = NSMenuItem(title: L("展开面板"), action: #selector(menuTogglePanel), keyEquivalent: "")
         panel.target = self
         menu.addItem(panel)
-        let settings = NSMenuItem(title: "设置…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        let settings = NSMenuItem(title: L("设置…"), action: #selector(menuOpenSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
         let diagnostics = NSMenuItem(
-            title: "打开诊断日志",
+            title: L("打开诊断日志"),
             action: #selector(menuRevealDiagnostics),
             keyEquivalent: ""
         )
         diagnostics.target = self
         menu.addItem(diagnostics)
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "退出 TokenTool", action: #selector(menuQuit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: L("退出 TokenTool"), action: #selector(menuQuit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
         menu.delegate = self
@@ -402,7 +412,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate, NSMenuDelegate {
         removeKeyMonitor()
     }
 
-    private func updateTitle() {
+    func updateTitle() {
         guard let button = statusItem.button else { return }
         let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
         let title = NSMutableAttributedString(attributedString: store.menuBarText(for: store.menuBarStyle, font: font))
@@ -425,7 +435,7 @@ final class MenuBarController: NSObject, NSPopoverDelegate, NSMenuDelegate {
         button.attributedTitle = title
         button.toolTip = store.menuBarTooltip
         // 菜单栏那串「Q 1,770 W 12,480」对读屏毫无意义，直接给一句人话。
-        button.setAccessibilityLabel(store.menuBarTooltip.isEmpty ? "AI 余量" : store.menuBarTooltip)
+        button.setAccessibilityLabel(store.menuBarTooltip.isEmpty ? L("AI 余量") : store.menuBarTooltip)
     }
 
     private func syncBlink() {

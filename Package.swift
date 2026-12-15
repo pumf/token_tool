@@ -32,6 +32,7 @@ let package = Package(
                 "CHANGELOG.md",
             ],
             sources: [
+                "Localization.swift",
                 "Analytics.swift",
                 "Providers.swift",
                 "Persistence.swift",

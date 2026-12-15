@@ -143,12 +143,12 @@ enum Format {
     }
 
     static func ago(_ date: Date?) -> String {
-        guard let date else { return "从未" }
+        guard let date else { return L("从未") }
         let seconds = max(0, Date().timeIntervalSince(date))
-        if seconds < 60 { return "刚刚" }
-        if seconds < 3600 { return "\(Int(seconds / 60)) 分钟前" }
-        if seconds < 86400 { return "\(Int(seconds / 3600)) 小时前" }
-        return "\(Int(seconds / 86400)) 天前"
+        if seconds < 60 { return L("刚刚") }
+        if seconds < 3600 { return L("%@ 分钟前", Int(seconds / 60)) }
+        if seconds < 86400 { return L("%@ 小时前", Int(seconds / 3600)) }
+        return L("%@ 天前", Int(seconds / 86400))
     }
 
     static func window(_ minutes: Int?) -> String {
@@ -156,13 +156,13 @@ enum Format {
     }
 
     static func window(_ minutes: Int) -> String {
-        if minutes <= 0 { return "额度" }
-        if minutes == 43200 { return "月度" }
-        if minutes % 43200 == 0 { return "\(minutes / 43200) 月" }
-        if minutes % 10080 == 0 { return "\(minutes / 10080) 周" }
-        if minutes % 1440 == 0 { return "\(minutes / 1440) 天" }
-        if minutes % 60 == 0 { return "\(minutes / 60) 小时" }
-        return "\(minutes) 分钟"
+        if minutes <= 0 { return L("额度") }
+        if minutes == 43200 { return L("月度") }
+        if minutes % 43200 == 0 { return L("%@ 月", minutes / 43200) }
+        if minutes % 10080 == 0 { return L("%@ 周", minutes / 10080) }
+        if minutes % 1440 == 0 { return L("%@ 天", minutes / 1440) }
+        if minutes % 60 == 0 { return L("%@ 小时", minutes / 60) }
+        return L("%@ 分钟", minutes)
     }
 
     /// 预建的两套重置时间格式：同年省略年份、跨年补上，避免每次重绘都新建 DateFormatter。
@@ -320,7 +320,7 @@ struct UsageBar: View {
         // 进度条本身画不出语义：整条合并成一个元素，朗读「标签 + 数值 + 剩余百分比」。
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue("\(detail)，剩余 \(Int((normalized * 100).rounded()))%")
+        .accessibilityValue(L("%@，剩余 %@%", detail, Int((normalized * 100).rounded())))
     }
 }
 
@@ -361,7 +361,7 @@ struct Sparkline: View {
                 }
             }
         }
-        .accessibilityLabel("近 \(days) 天剩余趋势，虚线为今日起点")
+        .accessibilityLabel(L("近 %@ 天剩余趋势，虚线为今日起点", days))
     }
 
     private func baseline(in size: CGSize) -> Path {
@@ -544,7 +544,7 @@ struct ProviderCard<Detail: View>: View {
                         .frame(width: 12, height: 22)
                         .contentShape(Rectangle())
                     .onDrag { dragPayload() }
-                    .help("按住上下拖动改变卡片顺序；也可以在卡片上右键选择上移或下移，或选中卡片后按 ⌥↑ / ⌥↓")
+                    .help(L("按住上下拖动改变卡片顺序；也可以在卡片上右键选择上移或下移，或选中卡片后按 ⌥↑ / ⌥↓"))
                 }
                 if let plan {
                     Text(plan)
@@ -569,13 +569,13 @@ struct ProviderCard<Detail: View>: View {
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Image(systemName: "arrow.down.right")
                             .font(.system(size: 11, weight: .semibold))
-                        Text("今日 \(secondaryValue)")
+                        Text(L("今日 %@", secondaryValue))
                             .font(.system(size: 13, weight: .medium))
                             .monospacedDigit()
                     }
                     .foregroundStyle(.secondary)
                     .fixedSize()
-                    .help("今日为今天 0 点至今、昨天为昨天整天的消耗，按本机历史采样估算；领取或重置带来的增加不计入消耗")
+                    .help(L("今日为今天 0 点至今、昨天为昨天整天的消耗，按本机历史采样估算；领取或重置带来的增加不计入消耗"))
                 }
                 Spacer(minLength: Token.spaceTight)
                 Text(valueCaption)
@@ -629,7 +629,7 @@ struct ProviderCard<Detail: View>: View {
                             .background(Capsule().strokeBorder(Theme.warning.opacity(0.6), lineWidth: 1))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("下一步：\(advice.title)")
+                    .accessibilityLabel(L("下一步：%@", advice.title))
                     .accessibilityHint(advice.hint)
                 }
                 .foregroundStyle(Theme.warning)
@@ -747,17 +747,17 @@ enum PanelDensity: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .full: return "常规"
-        case .simple: return "简单"
-        case .minimal: return "极简"
+        case .full: return L("常规")
+        case .simple: return L("简单")
+        case .minimal: return L("极简")
         }
     }
 
     var help: String {
         switch self {
-        case .full: return "常规模式：进度条、洞察、耗尽预测与更新时间全部显示"
-        case .simple: return "简单模式：各平台只显示主要用量与今日消耗，隐藏预测与更新时间"
-        case .minimal: return "极简模式：一家一行，只显示色点、名称、数值与口径"
+        case .full: return L("常规模式：进度条、洞察、耗尽预测与更新时间全部显示")
+        case .simple: return L("简单模式：各平台只显示主要用量与今日消耗，隐藏预测与更新时间")
+        case .minimal: return L("极简模式：一家一行，只显示色点、名称、数值与口径")
         }
     }
 
@@ -777,9 +777,9 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .classic: return "数字"
-        case .compact: return "紧凑"
-        case .bars: return "条形"
+        case .classic: return L("数字")
+        case .compact: return L("紧凑")
+        case .bars: return L("条形")
         }
     }
 
@@ -787,7 +787,7 @@ enum MenuBarStyle: String, CaseIterable, Identifiable {
         switch self {
         case .classic: return "Q 1,870   W 1,208   C 58%"
         case .compact: return "Q1.9k W1.2k C58%"
-        case .bars: return "条形 + 72% 40% 58%"
+        case .bars: return L("条形 + 72% 40% 58%")
         }
     }
 }

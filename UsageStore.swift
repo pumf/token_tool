@@ -60,57 +60,57 @@ enum ErrorAdvisor {
         switch provider {
         case .qoder:
             // 权限异常排在「未安装」前：qoder_cli_missing_message 会同时提到两者。
-            if has("权限异常") || has("permission denied") {
+            if has(L("权限异常")) || has("permission denied") {
                 return Advice(
-                    hint: "CLI 二进制没有执行权限，在终端修复后重试",
+                    hint: L("CLI 二进制没有执行权限，在终端修复后重试"),
                     action: .openTerminal("chmod +x ~/.local/bin/qoderclicn-*"),
-                    title: "终端修复"
+                    title: L("终端修复")
                 )
             }
-            if has("未登录") || has("未进入会话") {
-                return Advice(hint: "在浏览器完成 Qoder CLI 授权后会自动恢复", action: .loginQoder, title: "去登录")
+            if has(L("未登录")) || has(L("未进入会话")) {
+                return Advice(hint: L("在浏览器完成 Qoder CLI 授权后会自动恢复"), action: .loginQoder, title: L("去登录"))
             }
-            if has("未安装") || has("安装超时") || has("安装脚本") {
-                return Advice(hint: "需要官方 CLI 读取额度，安装后自动发起登录", action: .installQoder, title: "安装 CLI")
+            if has(L("未安装")) || has(L("安装超时")) || has(L("安装脚本")) {
+                return Advice(hint: L("需要官方 CLI 读取额度，安装后自动发起登录"), action: .installQoder, title: L("安装 CLI"))
             }
-            if has("超时") || has("timeout") || has("timed out") {
-                return Advice(hint: "CLI 响应慢，可立即重试或等下一轮自动采集", action: .retry, title: "重试")
+            if has(L("超时")) || has("timeout") || has("timed out") {
+                return Advice(hint: L("CLI 响应慢，可立即重试或等下一轮自动采集"), action: .retry, title: L("重试"))
             }
         case .claude:
-            if has("未登录") {
+            if has(L("未登录")) {
                 return Advice(
-                    hint: "在终端执行 claude /login 完成订阅登录",
+                    hint: L("在终端执行 claude /login 完成订阅登录"),
                     action: .openTerminal("claude /login"),
-                    title: "终端登录"
+                    title: L("终端登录")
                 )
             }
-            if has("未安装") || has("未找到") {
-                return Advice(hint: "先安装 Claude Code CLI 并订阅登录", action: .openWebsite, title: "安装说明")
+            if has(L("未安装")) || has(L("未找到")) {
+                return Advice(hint: L("先安装 Claude Code CLI 并订阅登录"), action: .openWebsite, title: L("安装说明"))
             }
-            if has("超时") || has("返回错误") || has("http") || has("connection") {
-                return Advice(hint: "服务暂时不可用，可立即重试", action: .retry, title: "重试")
+            if has(L("超时")) || has(L("返回错误")) || has("http") || has("connection") {
+                return Advice(hint: L("服务暂时不可用，可立即重试"), action: .retry, title: L("重试"))
             }
         case .codex:
-            if has("未找到") || has("未安装") {
-                return Advice(hint: "安装并登录 ChatGPT 桌面应用后才能读取额度", action: .openClient, title: "打开 ChatGPT")
+            if has(L("未找到")) || has(L("未安装")) {
+                return Advice(hint: L("安装并登录 ChatGPT 桌面应用后才能读取额度"), action: .openClient, title: L("打开 ChatGPT"))
             }
-            if has("超时") || has("http") || has("connection") {
-                return Advice(hint: "网络或服务暂时不可用，可立即重试", action: .retry, title: "重试")
+            if has(L("超时")) || has("http") || has("connection") {
+                return Advice(hint: L("网络或服务暂时不可用，可立即重试"), action: .retry, title: L("重试"))
             }
         case .trae:
             // 日志缺失与端口未就绪都指向「先把客户端开起来」，但落点不同：前者还要求登录。
-            if has("日志") {
-                return Advice(hint: "打开 Trae 并登录，再看一次额度面板即可产生积分记录", action: .openClient, title: "打开 Trae")
+            if has(L("日志")) {
+                return Advice(hint: L("打开 Trae 并登录，再看一次额度面板即可产生积分记录"), action: .openClient, title: L("打开 Trae"))
             }
-            if has("未找到") || has("未能退出") || has("无法启动") || has("调试端口") {
-                return Advice(hint: "确认 Trae 已正常启动后重试", action: .openClient, title: "打开 Trae")
+            if has(L("未找到")) || has(L("未能退出")) || has(L("无法启动")) || has(L("调试端口")) {
+                return Advice(hint: L("确认 Trae 已正常启动后重试"), action: .openClient, title: L("打开 Trae"))
             }
         case .workbuddy:
-            if has("超时") || has("连接") || has("connection") {
-                return Advice(hint: "本地服务暂时不可用，可立即重试", action: .retry, title: "重试")
+            if has(L("超时")) || has(L("连接")) || has("connection") {
+                return Advice(hint: L("本地服务暂时不可用，可立即重试"), action: .retry, title: L("重试"))
             }
         }
-        return Advice(hint: "采集失败原因已记入诊断日志，可查看或重试", action: .openDiagnostics, title: "诊断日志")
+        return Advice(hint: L("采集失败原因已记入诊断日志，可查看或重试"), action: .openDiagnostics, title: L("诊断日志"))
     }
 }
 
@@ -510,7 +510,7 @@ final class UsageStore: ObservableObject {
     var refreshSummaries: [(label: String, at: Date?)] {
         Self.groups.enumerated().map { index, group in
             let label = index == 0
-                ? "刷新"
+                ? L("刷新")
                 : group.providers.map(\.displayName).joined(separator: "/")
             let at = group.providers.compactMap { states[$0]?.lastCollectedAt }.max()
             return (label, at)
@@ -528,7 +528,7 @@ final class UsageStore: ObservableObject {
     }
     var mutedDescription: String {
         guard let mutedUntil else { return "" }
-        return "静音中，\(Format.time(mutedUntil)) 自动恢复提醒"
+        return L("静音中，%@ 自动恢复提醒", Format.time(mutedUntil))
     }
 
     private(set) var attentionIdentity: String = ""
@@ -627,24 +627,24 @@ final class UsageStore: ObservableObject {
                 provider: provider,
                 kind: .warning,
                 icon: "exclamationmark.triangle.fill",
-                title: "\(provider.displayName) 剩余 \(Int(percent.rounded()))%",
-                detail: "已低于 \(Int(lowThreshold))% 阈值，请留意消耗或等待额度重置。",
-                actionTitle: "打开 \(provider.descriptor.clientName)",
+                title: L("%@ 剩余 %@%", provider.displayName, Int(percent.rounded())),
+                detail: L("已低于 %@% 阈值，请留意消耗或等待额度重置。", Int(lowThreshold)),
+                actionTitle: L("打开 %@", provider.descriptor.clientName),
                 canDismiss: false
             )
         }
         if alertExhaustion,
            let forecast = forecast(for: provider),
            forecast.warning,
-           forecast.text.hasSuffix("后耗尽") {
+           forecast.text.hasSuffix(L("后耗尽")) {
             let detail: String
             if provider.isPercent,
                let risk = forecast.windows.filter({ $0.exhaustsBeforeReset })
                    .min(by: { $0.exhaustAt < $1.exhaustAt }),
                let reset = risk.resetsAt {
-                detail = "预计 \(Format.reset(Int(risk.exhaustAt.timeIntervalSince1970))) 耗尽，早于重置时间 \(Format.reset(Int(reset.timeIntervalSince1970)))。"
+                detail = L("预计 %@ 耗尽，早于重置时间 %@。", Format.reset(Int(risk.exhaustAt.timeIntervalSince1970)), Format.reset(Int(reset.timeIntervalSince1970)))
             } else {
-                detail = "按近期净消耗速度估算，剩余额度撑不到下一次领取或重置。"
+                detail = L("按近期净消耗速度估算，剩余额度撑不到下一次领取或重置。")
             }
             return AttentionItem(
                 id: "exhaust.\(provider.rawValue)",
@@ -653,7 +653,7 @@ final class UsageStore: ObservableObject {
                 icon: "hourglass",
                 title: "\(provider.displayName) \(forecast.text)",
                 detail: detail,
-                actionTitle: "打开 \(provider.descriptor.clientName)",
+                actionTitle: L("打开 %@", provider.descriptor.clientName),
                 canDismiss: false
             )
         }
@@ -672,9 +672,9 @@ final class UsageStore: ObservableObject {
             provider: provider,
             kind: .warning,
             icon: "chart.line.uptrend.xyaxis",
-            title: "\(provider.displayName) 本月消耗超预算",
-            detail: "本月已消耗 \(Format.credits(consumed)) 额度，超出 \(Format.credits(Double(monthlyBudget))) 额度预算。",
-            actionTitle: "打开 \(provider.descriptor.clientName)",
+            title: L("%@ 本月消耗超预算", provider.displayName),
+            detail: L("本月已消耗 %@ 额度，超出 %@ 额度预算。", Format.credits(consumed), Format.credits(Double(monthlyBudget))),
+            actionTitle: L("打开 %@", provider.descriptor.clientName),
             canDismiss: false
         )
     }
@@ -716,9 +716,9 @@ final class UsageStore: ObservableObject {
             provider: provider,
             kind: .claim,
             icon: "clock.arrow.circlepath",
-            title: "\(provider.displayName) \(UsageAnalytics.windowText(window.minutes))窗口即将重置",
-            detail: "\(Format.reset(reset)) 刷新额度，重置后可继续使用。",
-            actionTitle: "打开 \(provider.descriptor.clientName)",
+            title: L("%@ %@窗口即将重置", provider.displayName, UsageAnalytics.windowText(window.minutes)),
+            detail: L("%@ 刷新额度，重置后可继续使用。", Format.reset(reset)),
+            actionTitle: L("打开 %@", provider.descriptor.clientName),
             canDismiss: true
         )
     }
@@ -742,9 +742,9 @@ final class UsageStore: ObservableObject {
             provider: provider,
             kind: .claim,
             icon: "gift.fill",
-            title: "\(provider.displayName) 今日 \(grant)待领取",
-            detail: "领取成功后此提示会自动消失；今天不需要可先忽略。",
-            actionTitle: "打开 \(provider.descriptor.clientName)",
+            title: L("%@ 今日 %@待领取", provider.displayName, grant),
+            detail: L("领取成功后此提示会自动消失；今天不需要可先忽略。"),
+            actionTitle: L("打开 %@", provider.descriptor.clientName),
             canDismiss: true
         )
     }
@@ -810,13 +810,13 @@ final class UsageStore: ObservableObject {
         collectorRetryAt[target.provider] = Date().addingTimeInterval(interval)
         Diagnostics.record(
             "collector",
-            "\(target.name) 连续 \(failures) 次采集失败，\(Int(interval)) 秒后重试：\(message)"
+            L("%@ 连续 %@ 次采集失败，%@ 秒后重试：%@", target.name, failures, Int(interval), message)
         )
     }
 
     private func resetFailures(_ target: CollectionTarget) {
         guard collectorFailures[target.provider] != nil else { return }
-        Diagnostics.record("collector", "\(target.name) 采集恢复")
+        Diagnostics.record("collector", L("%@ 采集恢复", target.name))
         collectorFailures[target.provider] = nil
         collectorRetryAt[target.provider] = nil
     }
@@ -829,7 +829,7 @@ final class UsageStore: ObservableObject {
         // 采集在途时用户可能刚把这家停用：结果直接丢弃，不再写回状态。
         guard !isProviderDisabled(target.provider) else { return }
         guard let output = run.output else {
-            let message = run.error ?? "采集器运行失败"
+            let message = run.error ?? L("采集器运行失败")
             registerFailure(target, message: message)
             setError(message, for: target.provider)
             return
@@ -841,7 +841,7 @@ final class UsageStore: ObservableObject {
             return
         }
         guard let result = output.providers?[target.name] else {
-            let message = output.providerErrors[target.name] ?? "采集器未返回 \(target.title) 数据"
+            let message = output.providerErrors[target.name] ?? L("采集器未返回 %@ 数据", target.title)
             setError(message, for: target.provider)
             Diagnostics.record("collector", "\(target.name)：\(message)")
             return
@@ -929,8 +929,8 @@ final class UsageStore: ObservableObject {
     func installQoderCLI() {
         guard !qoderSetup.isBusy else { return }
         guard Apps.confirm(
-            title: "安装 Qoder CLI",
-            info: "将从 Qoder 官方地址下载并执行安装脚本，完成后自动在浏览器发起登录授权。"
+            title: L("安装 Qoder CLI"),
+            info: L("将从 Qoder 官方地址下载并执行安装脚本，完成后自动在浏览器发起登录授权。")
         ) else { return }
         qoderSetup = .installing
         Task.detached(priority: .userInitiated) { [weak self] in
@@ -960,7 +960,7 @@ final class UsageStore: ObservableObject {
                     return
                 }
                 guard let string = result.action?.url, let url = URL(string: string) else {
-                    self.qoderSetup = .failed("未获取到授权链接，请稍后重试")
+                    self.qoderSetup = .failed(L("未获取到授权链接，请稍后重试"))
                     return
                 }
                 NSWorkspace.shared.open(url)
@@ -1017,15 +1017,15 @@ final class UsageStore: ObservableObject {
         UserDefaults.standard.set(pid, forKey: "trae.autoHandledPid")
         if trae.command.contains("--remote-debugging-port") {
             traeAutoFailures = 0
-            Diagnostics.record("trae-live", "Trae（PID \(pid)）已带调试端口，实时采集可用")
+            Diagnostics.record("trae-live", L("Trae（PID %@）已带调试端口，实时采集可用", pid))
             return
         }
         guard trae.uptimeSeconds < 60 else {
-            Diagnostics.record("trae-live", "Trae（PID \(pid)）已运行较久未带调试端口，跳过自动重启")
+            Diagnostics.record("trae-live", L("Trae（PID %@）已运行较久未带调试端口，跳过自动重启", pid))
             return
         }
         guard confirmTraeAutoFollowIfNeeded() else { return }
-        runTraeRestart(reason: "检测到 Trae 刚启动未带调试端口，自动跟随", auto: true)
+        runTraeRestart(reason: L("检测到 Trae 刚启动未带调试端口，自动跟随"), auto: true)
     }
 
     /// 第一次自动重启前问一次：重启会关掉 Trae，未保存的会话会丢。
@@ -1037,7 +1037,7 @@ final class UsageStore: ObservableObject {
             confirmed: defaults.bool(forKey: Self.traeAutoFollowConfirmedKey)
         ) else { return true }
         guard Apps.confirm(
-            title: "允许 TokenTool 自动重启 Trae？",
+            title: L("允许 TokenTool 自动重启 Trae？"),
             info: """
             实时采集需要 Trae 带调试端口启动。TokenTool 会在 Trae 刚启动时退出并重新打开它，\
             未保存的会话可能丢失。
@@ -1046,7 +1046,7 @@ final class UsageStore: ObservableObject {
             """
         ) else {
             traeAutoFollowEnabled = false
-            Diagnostics.record("trae-live", "用户拒绝自动重启 Trae，已关闭自动跟随")
+            Diagnostics.record("trae-live", L("用户拒绝自动重启 Trae，已关闭自动跟随"))
             return false
         }
         defaults.set(true, forKey: Self.traeAutoFollowConfirmedKey)
@@ -1058,16 +1058,16 @@ final class UsageStore: ObservableObject {
         guard !isProviderDisabled(.trae) else { return }
         guard traeLivePhase == .idle else { return }
         guard Apps.confirm(
-            title: "重启 Trae 以启用实时采集？",
-            info: "TokenTool 会退出 Trae 并带调试端口重新启动它，未保存的会话可能丢失。"
+            title: L("重启 Trae 以启用实时采集？"),
+            info: L("TokenTool 会退出 Trae 并带调试端口重新启动它，未保存的会话可能丢失。")
         ) else { return }
-        runTraeRestart(reason: "手动启用实时采集", auto: false)
+        runTraeRestart(reason: L("手动启用实时采集"), auto: false)
     }
 
     private func runTraeRestart(reason: String, auto: Bool) {
         guard traeLivePhase == .idle else { return }
         traeLivePhase = .restarting
-        Diagnostics.record("trae-live", "开始重启 Trae：\(reason)")
+        Diagnostics.record("trae-live", L("开始重启 Trae：%@", reason))
         Task.detached(priority: .userInitiated) { [weak self] in
             let result = CollectorRunner.action("trae-cdp-restart", timeout: 90)
             guard let self else { return }
@@ -1077,7 +1077,7 @@ final class UsageStore: ObservableObject {
                     if auto {
                         self.traeAutoFailures += 1
                         if self.traeAutoFailures >= 2 {
-                            Diagnostics.record("trae-live", "自动跟随连续失败 \(self.traeAutoFailures) 次，已暂停（\(error)）")
+                            Diagnostics.record("trae-live", L("自动跟随连续失败 %@ 次，已暂停（%@）", self.traeAutoFailures, error))
                         }
                     }
                     self.setError(error, for: .trae)
@@ -1155,13 +1155,13 @@ final class UsageStore: ObservableObject {
                     self.refresh([.qoder])
                     return
                 case "failed":
-                    self.qoderSetup = .failed(result.action?.message ?? "登录未完成")
+                    self.qoderSetup = .failed(result.action?.message ?? L("登录未完成"))
                     return
                 default:
                     continue
                 }
             }
-            self?.qoderSetup = .failed("登录等待超时，请重新发起")
+            self?.qoderSetup = .failed(L("登录等待超时，请重新发起"))
         }
     }
 
@@ -1227,7 +1227,7 @@ final class UsageStore: ObservableObject {
             case let .daily(hour, grant, body):
                 addDailyReminder(
                     id: descriptor.reminderDefaultsKey,
-                    title: "\(descriptor.displayName) 今日 \(grant)可领取",
+                    title: L("%@ 今日 %@可领取", descriptor.displayName, grant),
                     body: body,
                     hour: hour,
                     minute: 0,
@@ -1276,8 +1276,8 @@ final class UsageStore: ObservableObject {
         let now = Int(Date().timeIntervalSince1970)
         guard reset > now else { return }
         let content = UNMutableNotificationContent()
-        content.title = "\(provider.displayName) \(Format.window(minutes))额度已重置"
-        content.body = "额度窗口已刷新，可以继续使用。"
+        content.title = L("%@ %@额度已重置", provider.displayName, Format.window(minutes))
+        content.body = L("额度窗口已刷新，可以继续使用。")
         content.sound = .default
         content.categoryIdentifier = NotificationCategory.forProvider(provider)
         let trigger = UNTimeIntervalNotificationTrigger(
@@ -1301,9 +1301,9 @@ final class UsageStore: ObservableObject {
         if result.ok == false, result.inapplicable == true {
             // 不是采集失败：这一家对当前账号本来就不适用（按 API 计费、没有订阅额度窗口）。
             // 清掉旧数据与错误、渲染成中性空状态；不记退避、不写历史、不触发告警。
-            let note = result.note ?? "当前账号不适用"
+            let note = result.note ?? L("当前账号不适用")
             if states[provider]?.inapplicable != note {
-                Diagnostics.record("collector", "\(provider.displayName) 当前账号不适用：\(note)")
+                Diagnostics.record("collector", L("%@ 当前账号不适用：%@", provider.displayName, note))
             }
             states[provider]?.result = nil
             states[provider]?.error = nil
@@ -1312,16 +1312,16 @@ final class UsageStore: ObservableObject {
         }
         guard result.ok == true else {
             let message = result.error
-                ?? (result.ok == nil ? "采集结果缺少状态字段，请升级应用" : "未知错误")
+                ?? (result.ok == nil ? L("采集结果缺少状态字段，请升级应用") : L("未知错误"))
             // 只在状态变化时记一行，否则「未登录」这类稳定状态会被每个周期刷满日志。
             if error(for: provider) != message {
-                Diagnostics.record("collector", "\(provider.displayName) 数据不可用：\(message)")
+                Diagnostics.record("collector", L("%@ 数据不可用：%@", provider.displayName, message))
             }
             setError(message, for: provider)
             return
         }
         if error(for: provider) != nil {
-            Diagnostics.record("collector", "\(provider.displayName) 数据恢复")
+            Diagnostics.record("collector", L("%@ 数据恢复", provider.displayName))
         }
         // 降级结果合并：新采集只有 remaining（source="trae-cdp" 或 DOM 探针）但
         // 缓存里有完整数据（total/usedPercent）时，保留旧的完整字段，避免瞬态
@@ -1337,7 +1337,7 @@ final class UsageStore: ObservableObject {
             merged.remainingPercent = merged.remainingPercent ?? prev.remainingPercent
             merged.plan = merged.plan ?? prev.plan
             states[provider]?.result = merged
-            Diagnostics.record("collector", "\(provider.displayName) 降级结果合并：保留旧的总额度/进度")
+            Diagnostics.record("collector", L("%@ 降级结果合并：保留旧的总额度/进度", provider.displayName))
         } else {
             states[provider]?.result = result
         }
@@ -1435,11 +1435,11 @@ final class UsageStore: ObservableObject {
         let fallback = decodeHistory(at: historyBackupURL)
         moveMainHistoryAsideOnDisk()
         if let file = fallback {
-            return HistoryDiskLoad(snapshot: file, logs: ["history.json 无法解析，已回退到上一份备份"])
+            return HistoryDiskLoad(snapshot: file, logs: [L("history.json 无法解析，已回退到上一份备份")])
         }
         // 备份也读不出：坏文件已经改名保留，重新开始积累不会覆盖唯一证据。
         try? manager.removeItem(at: historyBackupURL)
-        return HistoryDiskLoad(snapshot: nil, logs: ["历史文件与备份均无法解析，已改名保留后重新开始积累"])
+        return HistoryDiskLoad(snapshot: nil, logs: [L("历史文件与备份均无法解析，已改名保留后重新开始积累")])
     }
 
     private func startHistoryLoad() {
@@ -1569,25 +1569,25 @@ final class UsageStore: ObservableObject {
         for descriptor in Providers.ordered {
             let id = descriptor.id
             if isProviderDisabled(id) {
-                providerLines.append("\(descriptor.displayName)：已停用")
+                providerLines.append(L("%@：已停用", descriptor.displayName))
                 continue
             }
             let state = states[id]
             if let error = state?.error, !error.isEmpty {
-                providerLines.append("\(descriptor.displayName)：失败（\(error)）")
+                providerLines.append(L("%@：失败（%@）", descriptor.displayName, error))
             } else if let note = state?.inapplicable, !note.isEmpty {
-                providerLines.append("\(descriptor.displayName)：不适用（\(note)）")
+                providerLines.append(L("%@：不适用（%@）", descriptor.displayName, note))
             } else if let result = state?.result {
-                var text = "\(descriptor.displayName)：正常"
-                if result.stale == true { text += "，数据过期" }
-                if let updated = result.updatedDate { text += "，数据时间 \(Format.time(updated))" }
-                if let collected = state?.lastCollectedAt { text += "，采集于 \(Format.time(collected))" }
+                var text = L("%@：正常", descriptor.displayName)
+                if result.stale == true { text += L("，数据过期") }
+                if let updated = result.updatedDate { text += L("，数据时间 %@", Format.time(updated)) }
+                if let collected = state?.lastCollectedAt { text += L("，采集于 %@", Format.time(collected)) }
                 providerLines.append(text)
             } else {
-                providerLines.append("\(descriptor.displayName)：暂无数据")
+                providerLines.append(L("%@：暂无数据", descriptor.displayName))
             }
         }
-        providerLines.append("界面：\(density.title)，卡片顺序 \(cardOrder.map(\.displayName).joined(separator: " > "))")
+        providerLines.append(L("界面：%@，卡片顺序 %@", density.title, cardOrder.map(\.displayName).joined(separator: " > ")))
         return Diagnostics.summary(
             appVersion: version,
             build: build,
@@ -1631,14 +1631,14 @@ final class UsageStore: ObservableObject {
         let title: String
         let body: String
         if provider.isPercent, let window = UsageAnalytics.lowestWindow(of: input) {
-            title = "\(provider.displayName) \(UsageAnalytics.windowText(window.minutes))窗口低于 \(threshold)%"
-            body = "当前剩余 \(rounded)%，请留意额度消耗或等待重置。"
+            title = L("%@ %@窗口低于 %@%", provider.displayName, UsageAnalytics.windowText(window.minutes), threshold)
+            body = L("当前剩余 %@%，请留意额度消耗或等待重置。", rounded)
         } else {
-            title = "\(provider.displayName) 剩余低于 \(threshold)%"
+            title = L("%@ 剩余低于 %@%", provider.displayName, threshold)
             if let remaining = input.remaining {
-                body = "当前剩余 \(Format.credits(remaining)) 额度（\(rounded)%），请及时领取或调整使用。"
+                body = L("当前剩余 %@ 额度（%@%），请及时领取或调整使用。", Format.credits(remaining), rounded)
             } else {
-                body = "当前剩余 \(rounded)%，请及时领取或调整使用。"
+                body = L("当前剩余 %@%，请及时领取或调整使用。", rounded)
             }
         }
         deliverAlert(
@@ -1675,8 +1675,8 @@ final class UsageStore: ObservableObject {
         let resetEpoch = Int(reset.timeIntervalSince1970)
         guard defaults.integer(forKey: key) != resetEpoch else { return }
 
-        let title = "\(provider.displayName) \(UsageAnalytics.windowText(risk.minutes))窗口可能在重置前耗尽"
-        let body = "剩余 \(Int(risk.remainingPercent.rounded()))%，按近期速度预计 \(Format.reset(Int(risk.exhaustAt.timeIntervalSince1970))) 耗尽，早于重置时间 \(Format.reset(resetEpoch))。"
+        let title = L("%@ %@窗口可能在重置前耗尽", provider.displayName, UsageAnalytics.windowText(risk.minutes))
+        let body = L("剩余 %@%，按近期速度预计 %@ 耗尽，早于重置时间 %@。", Int(risk.remainingPercent.rounded()), Format.reset(Int(risk.exhaustAt.timeIntervalSince1970)), Format.reset(resetEpoch))
         deliverAlert(
             id: key,
             title: title,
@@ -1713,10 +1713,10 @@ final class UsageStore: ObservableObject {
         guard last == 0 || epoch - last >= UsageAnalytics.rampCooldown else { return }
 
         let ratio = short / baseline
-        let body = "近 15 分钟消耗速度约为此前 1 小时的 \(String(format: "%.1f", ratio)) 倍，当前剩余 \(Int(percent.rounded()))%，请留意额度消耗。"
+        let body = L("近 15 分钟消耗速度约为此前 1 小时的 %@ 倍，当前剩余 %@%，请留意额度消耗。", String(format: "%.1f", ratio), Int(percent.rounded()))
         deliverAlert(
             id: "alert.ramp.\(provider.rawValue)",
-            title: "\(provider.displayName) 消耗速度明显加快",
+            title: L("%@ 消耗速度明显加快", provider.displayName),
             body: body,
             provider: provider
         ) {
@@ -1738,8 +1738,8 @@ final class UsageStore: ObservableObject {
         guard defaults.string(forKey: key) != monthKey else { return }
         deliverAlert(
             id: "alert.budget.\(provider.rawValue)",
-            title: "\(provider.displayName) 本月消耗超出预算",
-            body: "本月已消耗 \(Format.credits(consumed)) 额度，超过设定的 \(Format.credits(Double(monthlyBudget))) 额度预算。",
+            title: L("%@ 本月消耗超出预算", provider.displayName),
+            body: L("本月已消耗 %@ 额度，超过设定的 %@ 额度预算。", Format.credits(consumed), Format.credits(Double(monthlyBudget))),
             provider: provider
         ) {
             defaults.set(monthKey, forKey: key)
@@ -1761,7 +1761,7 @@ final class UsageStore: ObservableObject {
                 "alert",
                 allowed
                     ? "\(provider.displayName) \(title)｜\(body)"
-                    : "\(provider.displayName) \(title)｜通知未授权，只保留面板提示"
+                    : L("%@ %@｜通知未授权，只保留面板提示", provider.displayName, title)
             )
             guard allowed else { return }
             let content = UNMutableNotificationContent()
@@ -1777,7 +1777,7 @@ final class UsageStore: ObservableObject {
             )
             center.add(request) { error in
                 if let error {
-                    Diagnostics.record("notify", "通知投递失败：\(error.localizedDescription)")
+                    Diagnostics.record("notify", L("通知投递失败：%@", error.localizedDescription))
                 } else {
                     onDelivered?()
                 }
@@ -1818,7 +1818,7 @@ final class UsageStore: ObservableObject {
         guard FileManager.default.fileExists(atPath: Self.cacheURL.path) else { return }
         guard let data = try? Data(contentsOf: Self.cacheURL),
               let snapshot = LocalData.decodeCache(data) else {
-            Diagnostics.record("cache", "cache.json 无法解析，本次启动从空白状态开始")
+            Diagnostics.record("cache", L("cache.json 无法解析，本次启动从空白状态开始"))
             return
         }
         for descriptor in Providers.all {
@@ -1932,31 +1932,31 @@ extension UsageStore {
     var menuBarTooltip: String {
         var parts: [String] = []
         if !isAttentionMuted, let item = attentionItems.first {
-            parts.append(item.kind == .warning ? "需要关注：\(item.title)" : "待处理：\(item.title)")
+            parts.append(item.kind == .warning ? L("需要关注：%@", item.title) : L("待处理：%@", item.title))
         }
         parts.append(contentsOf: orderedProviders.map { tooltipLine(for: $0) })
         return parts.joined(separator: " · ")
     }
 
     private func tooltipLine(for descriptor: ProviderDescriptor) -> String {
-        if isProviderDisabled(descriptor.id) { return "\(descriptor.displayName) 已停用" }
+        if isProviderDisabled(descriptor.id) { return L("%@ 已停用", descriptor.displayName) }
         let result = result(for: descriptor.id)
         if descriptor.isPercent {
             guard result?.ok == true, let window = result?.primaryWindow else {
-                return "\(descriptor.displayName) 不可用"
+                return L("%@ 不可用", descriptor.displayName)
             }
-            var line = "\(descriptor.displayName) \(Format.window(window.windowMinutes))窗口剩余 \(Format.percent(window.remainingPercent))"
+            var line = L("%@ %@窗口剩余 %@", descriptor.displayName, Format.window(window.windowMinutes), Format.percent(window.remainingPercent))
             if let suffix = forecastSuffix(for: descriptor.id) { line += " · \(suffix)" }
             return line
         }
-        guard let result, result.ok == true else { return "\(descriptor.displayName) 不可用" }
-        var line = "\(descriptor.displayName) 剩余 \(Format.credits(result.remaining)) / \(Format.credits(result.total)) \(descriptor.creditUnit)"
+        guard let result, result.ok == true else { return L("%@ 不可用", descriptor.displayName) }
+        var line = L("%@ 剩余 %@ / %@ %@", descriptor.displayName, Format.credits(result.remaining), Format.credits(result.total), descriptor.creditUnit)
         if let suffix = forecastSuffix(for: descriptor.id) { line += " · \(suffix)" }
         return line
     }
 
     private func forecastSuffix(for provider: UsageProvider) -> String? {
-        guard let forecast = forecast(for: provider), forecast.text != "样本积累中" else {
+        guard let forecast = forecast(for: provider), forecast.text != L("样本积累中") else {
             return nil
         }
         return forecast.text

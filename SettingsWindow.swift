@@ -6,11 +6,15 @@ import AppKit
 struct SettingsView: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var updates: UpdateChecker
+    /// 语言切换时 body 重算，所有 L() 文案随之更新。
+    @ObservedObject var localization = Localization.shared
     @State private var copiedDiagnostics = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Token.spaceSection) {
+                // 语言切换触发 body 重算，L() 文案刷新。
+                Color.clear.frame(height: 0).id(localization.language)
                 ForEach(SettingsGroup.allCases) { group in
                     VStack(alignment: .leading, spacing: Token.spaceRow) {
                         Text(group.title)
@@ -42,15 +46,15 @@ struct SettingsView: View {
 
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: Token.spaceRow) {
-            Text("关于")
+            Text(L("关于"))
                 .font(.system(size: 13, weight: .semibold))
             VStack(alignment: .leading, spacing: Token.spaceRow) {
                 HStack(spacing: 10) {
-                    Text("AI 余量 v\(updates.currentVersion)")
+                    Text(L("AI 余量 v%@", updates.currentVersion))
                     Spacer()
-                    Button(updates.isWorking ? "检查中…" : "检查更新") { updates.checkFromUser() }
+                    Button(updates.isWorking ? L("检查中…") : L("检查更新")) { updates.checkFromUser() }
                         .disabled(updates.isWorking)
-                    Button(copiedDiagnostics ? "已复制" : "复制诊断") {
+                    Button(copiedDiagnostics ? L("已复制") : L("复制诊断")) {
                         Apps.copy(store.diagnosticsSummary())
                         copiedDiagnostics = true
                         Task { @MainActor in
@@ -60,7 +64,7 @@ struct SettingsView: View {
                     }
                 }
                 .font(Token.meta)
-                Text("数据只保存在本机；诊断摘要已逐行脱敏，可直接粘贴到 issue。")
+                Text(L("数据只保存在本机；诊断摘要已逐行脱敏，可直接粘贴到 issue。"))
                     .font(Token.caption)
                     .foregroundStyle(.secondary)
             }
@@ -85,80 +89,85 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var interfaceSettings: some View {
-        settingRow("界面") {
+        settingRow(L("界面")) {
             ForEach(PanelDensity.allCases) { density in
                 densityChip(density)
             }
         }
-        settingRow("趋势") {
+        settingRow(L("语言")) {
+            ForEach(AppLanguage.allCases) { lang in
+                languageChip(lang)
+            }
+        }
+        settingRow(L("趋势")) {
             ForEach(UsageAnalytics.chartRangeOptions, id: \.self) { days in
                 rangeChip(days)
             }
         }
         // 隐藏只摘面板卡片，采集、历史、菜单栏、提醒都不受影响，所以这里给全量列表。
-        settingWideRow("卡片") {
+        settingWideRow(L("卡片")) {
             ForEach(store.orderedProviders, id: \.id) { descriptor in
                 settingChip(
                     descriptor.displayName,
                     isOn: store.cardVisibilityBinding(for: descriptor.id),
                     iconOn: "eye.fill",
                     iconOff: "eye.slash",
-                    help: "在面板显示 \(descriptor.displayName) 卡片；隐藏后仍照常采集、提醒，也仍可进菜单栏"
+                    help: L("在面板显示 %@ 卡片；隐藏后仍照常采集、提醒，也仍可进菜单栏", descriptor.displayName)
                 )
             }
         }
-        settingRow("快捷键") {
+        settingRow(L("快捷键")) {
             settingChip(
-                "⌥⇧T 面板",
+                L("⌥⇧T 面板"),
                 isOn: $store.hotKeyEnabled,
                 iconOn: "keyboard.fill",
                 iconOff: "keyboard",
-                help: "在任意应用中按 ⌥⇧T 展开或收起面板，无需辅助访问权限"
+                help: L("在任意应用中按 ⌥⇧T 展开或收起面板，无需辅助访问权限")
             )
         }
-        settingRow("动效") {
+        settingRow(L("动效")) {
             settingChip(
-                "背景波形",
+                L("背景波形"),
                 isOn: $store.waveBackdropEnabled,
                 iconOn: "sparkles",
                 iconOff: "sparkles",
-                help: "面板底层缓慢流动的波形背景；关掉更省电，系统开启「减弱透明度」时自动隐藏"
+                help: L("面板底层缓慢流动的波形背景；关掉更省电，系统开启「减弱透明度」时自动隐藏")
             )
         }
     }
 
     @ViewBuilder
     private var menuBarSettings: some View {
-        settingRow("样式") {
+        settingRow(L("样式")) {
             ForEach(MenuBarStyle.allCases) { style in
                 styleChip(style)
             }
         }
-        settingWideRow("菜单栏") {
+        settingWideRow(L("菜单栏")) {
             ForEach(store.orderedProviders, id: \.id) { descriptor in
                 settingChip(
                     descriptor.displayName,
                     isOn: store.menuBarBinding(for: descriptor.id),
                     iconOn: "eye.fill",
                     iconOff: "eye.slash",
-                    help: "在菜单栏显示 \(descriptor.displayName)"
+                    help: L("在菜单栏显示 %@", descriptor.displayName)
                 )
             }
         }
-        settingRow("注意力") {
+        settingRow(L("注意力")) {
             settingChip(
-                "高亮",
+                L("高亮"),
                 isOn: $store.menuBarHighlight,
                 iconOn: "paintbrush.pointed.fill",
                 iconOff: "paintbrush.pointed",
-                help: "有告警时菜单栏文字变红并加 ⚠，待领取时变橙色"
+                help: L("有告警时菜单栏文字变红并加 ⚠，待领取时变橙色")
             )
             settingChip(
-                "闪动",
+                L("闪动"),
                 isOn: $store.menuBarBlink,
                 iconOn: "lightbulb.fill",
                 iconOff: "lightbulb",
-                help: "新提醒出现后菜单栏闪动 60 秒，打开面板即停止"
+                help: L("新提醒出现后菜单栏闪动 60 秒，打开面板即停止")
             )
         }
     }
@@ -166,13 +175,13 @@ struct SettingsView: View {
     /// 采集相关：Trae 实时采集的自动跟随与手动重启。重启会关掉 Trae，所以默认不静默动手。
     @ViewBuilder
     private var collectionSettings: some View {
-        settingRow("Trae 实时") {
+        settingRow(L("Trae 实时")) {
             settingChip(
-                "自动跟随",
+                L("自动跟随"),
                 isOn: $store.traeAutoFollowEnabled,
                 iconOn: "bolt.horizontal.circle.fill",
                 iconOff: "bolt.horizontal.circle",
-                help: "Trae 刚启动且没带调试端口时，自动重启它以启用实时采集（首次会先询问）"
+                help: L("Trae 刚启动且没带调试端口时，自动重启它以启用实时采集（首次会先询问）")
             )
             Button {
                 store.startTraeLiveNow()
@@ -180,23 +189,23 @@ struct SettingsView: View {
                 chipSurface(active: false) {
                     HStack(spacing: 4) {
                         Image(systemName: store.traeLivePhase == .idle ? "arrow.clockwise" : "hourglass")
-                        Text(store.traeLivePhase == .idle ? "立即重启" : "重启中")
+                        Text(store.traeLivePhase == .idle ? L("立即重启") : L("重启中"))
                             .monospacedDigit()
                     }
                 }
             }
             .buttonStyle(.plain)
             .disabled(store.traeLivePhase != .idle)
-            .help("退出 Trae 并带调试端口重新启动，立即启用实时采集（会先询问）")
+            .help(L("退出 Trae 并带调试端口重新启动，立即启用实时采集（会先询问）"))
         }
-        settingWideRow("平台") {
+        settingWideRow(L("平台")) {
             ForEach(store.orderedProviders, id: \.id) { descriptor in
                 settingChip(
                     descriptor.displayName,
                     isOn: store.providerEnabledBinding(for: descriptor.id),
                     iconOn: "power",
                     iconOff: "poweroff",
-                    help: "停用后不采集、不提醒、不告警，菜单栏也不显示；Trae 不会再被自动重启"
+                    help: L("停用后不采集、不提醒、不告警，菜单栏也不显示；Trae 不会再被自动重启")
                 )
             }
         }
@@ -232,7 +241,7 @@ struct SettingsView: View {
     }
 
     private var reminderSettings: some View {
-        settingWideRow("提醒") {
+        settingWideRow(L("提醒")) {
             ForEach(store.orderedProviders, id: \.id) { descriptor in
                 reminderChip(descriptor)
             }
@@ -262,7 +271,7 @@ struct SettingsView: View {
             .opacity(0.45)
             .help(reminderHelp(descriptor))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(descriptor.displayName) 提醒不可用")
+            .accessibilityLabel(L("%@ 提醒不可用", descriptor.displayName))
             .accessibilityHint(reminderHelp(descriptor))
         }
     }
@@ -271,60 +280,60 @@ struct SettingsView: View {
     private func reminderHelp(_ descriptor: ProviderDescriptor) -> String {
         switch descriptor.claimReminder {
         case .daily(let hour, let grant, _):
-            return "每天 \(String(format: "%02d", hour)):00 提醒领取 \(descriptor.displayName) \(grant)"
+            return L("每天 %@:00 提醒领取 %@ %@", String(format: "%02d", hour), descriptor.displayName, grant)
         case .windowReset:
-            return "\(descriptor.displayName) 额度重置时提醒"
+            return L("%@ 额度重置时提醒", descriptor.displayName)
         case .none:
-            return "\(descriptor.displayName) 已取消每日签到，也没有可读的额度重置窗口，因此没有提醒"
+            return L("%@ 已取消每日签到，也没有可读的额度重置窗口，因此没有提醒", descriptor.displayName)
         }
     }
 
     @ViewBuilder
     private var alertSettings: some View {
-        settingRow("智能预警") {
+        settingRow(L("智能预警")) {
             settingChip(
-                "低额度",
+                L("低额度"),
                 isOn: $store.alertLowBalance,
                 iconOn: "exclamationmark.triangle.fill",
                 iconOff: "exclamationmark.triangle",
-                help: "剩余低于 \(store.lowBalanceThreshold)% 时提醒"
+                help: L("剩余低于 %@% 时提醒", store.lowBalanceThreshold)
             )
             settingChip(
-                "重置前耗尽",
+                L("重置前耗尽"),
                 isOn: $store.alertExhaustion,
                 iconOn: "clock.fill",
                 iconOff: "clock",
-                help: "Codex 预计在额度重置前耗尽时提醒"
+                help: L("Codex 预计在额度重置前耗尽时提醒")
             )
             settingChip(
-                "消耗加速",
+                L("消耗加速"),
                 isOn: $store.alertAcceleration,
                 iconOn: "bolt.fill",
                 iconOff: "bolt",
-                help: "近 15 分钟消耗速度明显高于此前 1 小时时提醒"
+                help: L("近 15 分钟消耗速度明显高于此前 1 小时时提醒")
             )
         }
         if store.alertLowBalance {
-            settingRow("低额度阈值") {
+            settingRow(L("低额度阈值")) {
                 ForEach([10, 20, 30], id: \.self) { value in
                     thresholdChip(value)
                 }
             }
         }
-        settingRow("月度预算") {
+        settingRow(L("月度预算")) {
             TextField("0", value: $store.monthlyBudget, format: .number)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 76)
                 .font(.system(size: 10))
                 .monospacedDigit()
-            Text("额度")
+            Text(L("额度"))
                 .font(Token.caption)
                 .foregroundStyle(.secondary)
-            Text("0 关闭")
+            Text(L("0 关闭"))
                 .font(Token.caption)
                 .foregroundStyle(.tertiary)
         }
-        .help("额度制平台本月消耗超过该值时提醒，每家独立计数；填 0 关闭。")
+        .help(L("额度制平台本月消耗超过该值时提醒，每家独立计数；填 0 关闭。"))
     }
 
     private func thresholdChip(_ value: Int) -> some View {
@@ -337,8 +346,8 @@ struct SettingsView: View {
             }
         }
         .buttonStyle(.plain)
-        .help("低于 \(value)% 时提醒，恢复至 \(value + Int(UsageAnalytics.lowRecoveryGap))% 以上后重新布防")
-        .accessibilityLabel("低额度阈值 \(value)%")
+        .help(L("低于 %@% 时提醒，恢复至 %@% 以上后重新布防", value, value + Int(UsageAnalytics.lowRecoveryGap)))
+        .accessibilityLabel(L("低额度阈值 %@%", value))
         .accessibilityAddTraits(store.lowBalanceThreshold == value ? .isSelected : [])
     }
 
@@ -410,6 +419,35 @@ struct SettingsView: View {
         .help(store.density.help)
     }
 
+    /// 语言单选：切换后写 UserDefaults 并触发 localization.objectWillChange，
+    /// 两个根视图订阅后重算 body，所有 L() 文案立即刷新；菜单栏/通知标题也重建。
+    private func languageChip(_ lang: AppLanguage) -> some View {
+        let selected = localization.language == lang
+        return Button {
+            localization.language = lang
+            NotificationCenter.default.post(name: Localization.changeNotification, object: lang)
+            // 供应商注册表（Providers.all）等是启动时求值的静态数据，重启应用确保所有文案一致切换。
+            // 历史/缓存已后台落盘，重启不会丢数据。延时启动让当前进程先退干净。
+            let appPath = Bundle.main.bundleURL.path
+            DispatchQueue.global().async {
+                let task = Process()
+                task.launchPath = "/bin/sh"
+                task.arguments = ["-c", "sleep 1; open \"\(appPath)\""]
+                try? task.run()
+                DispatchQueue.main.async { NSApp.terminate(nil) }
+            }
+        } label: {
+            chipSurface(active: selected) {
+                Text(lang.label)
+                    .fixedSize()
+            }
+        }
+        .buttonStyle(.plain)
+        .help(L("切换界面语言为 %@；应用会重启以让全部文案生效，数据不会丢失", lang.label))
+        .accessibilityLabel(L("语言 %@", lang.label))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
     private func densityChip(_ density: PanelDensity) -> some View {
         Button {
             store.density = density
@@ -420,7 +458,7 @@ struct SettingsView: View {
         }
         .buttonStyle(.plain)
         .help(density.help)
-        .accessibilityLabel("显示密度 \(density.title)")
+        .accessibilityLabel(L("显示密度 %@", density.title))
         .accessibilityAddTraits(store.density == density ? .isSelected : [])
     }
 
@@ -430,13 +468,13 @@ struct SettingsView: View {
             store.chartRange = days
         } label: {
             chipSurface(active: store.chartRange == days) {
-                Text("\(days) 天")
+                Text(L("%@ 天", days))
                     .monospacedDigit()
             }
         }
         .buttonStyle(.plain)
-        .help("趋势图显示近 \(days) 天；耗尽预测与日均仍按近 7 天计算")
-        .accessibilityLabel("趋势范围 \(days) 天")
+        .help(L("趋势图显示近 %@ 天；耗尽预测与日均仍按近 7 天计算", days))
+        .accessibilityLabel(L("趋势范围 %@ 天", days))
         .accessibilityAddTraits(store.chartRange == days ? .isSelected : [])
     }
 
@@ -450,8 +488,8 @@ struct SettingsView: View {
             }
         }
         .buttonStyle(.plain)
-        .help("菜单栏显示 \(style.sample)")
-        .accessibilityLabel("菜单栏样式 \(style.title)")
+        .help(L("菜单栏显示 %@", style.sample))
+        .accessibilityLabel(L("菜单栏样式 %@", style.title))
         .accessibilityAddTraits(store.menuBarStyle == style ? .isSelected : [])
     }
 
@@ -478,7 +516,7 @@ struct SettingsView: View {
         .help("\(help)（\(isOn.wrappedValue ? "已开启" : "已关闭")）")
         // 开关状态不能只靠图标和底色表达：补上标签、取值与选中态，VoiceOver 才读得出开没开。
         .accessibilityLabel(title)
-        .accessibilityValue(isOn.wrappedValue ? "已开启" : "已关闭")
+        .accessibilityValue(isOn.wrappedValue ? L("已开启") : L("已关闭"))
         .accessibilityHint(help)
         .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
     }
@@ -508,7 +546,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
                 backing: .buffered,
                 defer: false
             )
-            win.title = "AI 余量设置"
+            win.title = L("AI 余量设置")
             win.contentView = hosting
             win.isReleasedWhenClosed = false
             win.center()

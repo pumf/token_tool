@@ -569,10 +569,10 @@ enum UsageAnalytics {
     }
 
     static func durationText(_ hours: Double) -> String {
-        guard hours.isFinite, hours > 0 else { return "不到 1 分钟" }
-        if hours * 60 < 1 { return "不到 1 分钟" }
+        guard hours.isFinite, hours > 0 else { return L("不到 1 分钟") }
+        if hours * 60 < 1 { return L("不到 1 分钟") }
         if hours < 1 {
-            return "\(max(1, Int((hours * 60).rounded()))) 分钟"
+            return L("%@ 分钟", max(1, Int((hours * 60).rounded())))
         }
         if hours < 24 {
             let digits = hours < 10 ? 1 : 0
@@ -582,17 +582,17 @@ enum UsageAnalytics {
         if days < 10 {
             return String(format: "%.1f 天", days)
         }
-        return "\(Int(days.rounded())) 天"
+        return L("%@ 天", Int(days.rounded()))
     }
 
     static func windowText(_ minutes: Int) -> String {
-        if minutes <= 0 { return "额度" }
-        if minutes == 43200 { return "月度" }
-        if minutes % 43200 == 0 { return "\(minutes / 43200) 月" }
-        if minutes % 10080 == 0 { return "周" }
-        if minutes % 1440 == 0 { return "\(minutes / 1440) 天" }
-        if minutes % 60 == 0 { return "\(minutes / 60) 小时" }
-        return "\(minutes) 分钟"
+        if minutes <= 0 { return L("额度") }
+        if minutes == 43200 { return L("月度") }
+        if minutes % 43200 == 0 { return L("%@ 月", minutes / 43200) }
+        if minutes % 10080 == 0 { return L("周") }
+        if minutes % 1440 == 0 { return L("%@ 天", minutes / 1440) }
+        if minutes % 60 == 0 { return L("%@ 小时", minutes / 60) }
+        return L("%@ 分钟", minutes)
     }
 
     private static func creditForecast(
@@ -623,8 +623,8 @@ enum UsageAnalytics {
         guard let dailyAverage = insight.dailyAverage else {
             return UsageForecast(
                 values: values,
-                text: "样本积累中",
-                help: "信用额预测需要至少 6 小时历史样本；当前可参考今日消耗。",
+                text: L("样本积累中"),
+                help: L("信用额预测需要至少 6 小时历史样本；当前可参考今日消耗。"),
                 warning: false,
                 remainingPercent: current,
                 ratePerHour: nil,
@@ -635,8 +635,8 @@ enum UsageAnalytics {
         if dailyAverage <= 0.5 {
             return UsageForecast(
                 values: values,
-                text: "近期无明显消耗",
-                help: "按已观察 \(insight.observedDays) 天的日均消耗估算；当前消耗速度接近 0，暂无耗尽估算。",
+                text: L("近期无明显消耗"),
+                help: L("按已观察 %@ 天的日均消耗估算；当前消耗速度接近 0，暂无耗尽估算。", insight.observedDays),
                 warning: false,
                 remainingPercent: current,
                 ratePerHour: 0,
@@ -646,13 +646,13 @@ enum UsageAnalytics {
 
         let netDaily = insight.netDailyAverage ?? dailyAverage
         let reclaimed = max(0, (dailyAverage - netDaily) * Double(insight.observedDays))
-        let sampleNote = insight.observedDays < 3 ? "样本较少，建议多观察几天。" : ""
+        let sampleNote = insight.observedDays < 3 ? L("样本较少，建议多观察几天。") : ""
         if netDaily <= 0.5 {
-            var help = "按已观察 \(insight.observedDays) 天统计：日均消耗约 \(creditText(dailyAverage)) \(unit)，领取/重置增加约 \(creditText(reclaimed)) \(unit)，净消耗已不大于 0，暂无耗尽估算。"
+            var help = L("按已观察 %@ 天统计：日均消耗约 %@ %@，领取/重置增加约 %@ %@，净消耗已不大于 0，暂无耗尽估算。", insight.observedDays, creditText(dailyAverage), unit, creditText(reclaimed), unit)
             help += sampleNote
             return UsageForecast(
                 values: values,
-                text: "按当前节奏不会耗尽",
+                text: L("按当前节奏不会耗尽"),
                 help: help,
                 warning: isLow,
                 remainingPercent: current,
@@ -664,17 +664,17 @@ enum UsageAnalytics {
         let hours = currentCredits / netDaily * 24
         let exhaustAt = now.addingTimeInterval(hours * 3600)
         let warning = isLow || hours <= 2
-        var help = "按已观察 \(insight.observedDays) 天的净消耗约 \(creditText(netDaily)) \(unit)/天 估算"
+        var help = L("按已观察 %@ 天的净消耗约 %@ %@/天 估算", insight.observedDays, creditText(netDaily), unit)
         if reclaimed > 0.5 {
-            help += "（已扣除领取/重置增加约 \(creditText(reclaimed)) \(unit)）"
+            help += L("（已扣除领取/重置增加约 %@ %@）", creditText(reclaimed), unit)
         } else {
-            help += "（未记录到领取/重置增加）"
+            help += L("（未记录到领取/重置增加）")
         }
-        help += "，预计 \(timeText(exhaustAt)) 降至 0，仅供参考。"
+        help += L("，预计 %@ 降至 0，仅供参考。", timeText(exhaustAt))
         help += sampleNote
         return UsageForecast(
             values: values,
-            text: "预计 \(durationText(hours))后耗尽",
+            text: L("预计 %@后耗尽", durationText(hours)),
             help: help,
             warning: warning,
             remainingPercent: current,
@@ -754,21 +754,21 @@ enum UsageAnalytics {
         guard sawRate else { return nil }
 
         func basisText(_ minutes: Int, _ ratePerHour: Double) -> String {
-            basis[minutes] ?? "按近期速度约 \(rateText(ratePerHour))%/小时"
+            basis[minutes] ?? L("按近期速度约 %@%/小时", rateText(ratePerHour))
         }
 
         if let risk = projections
             .filter({ $0.exhaustsBeforeReset })
             .min(by: { $0.exhaustAt < $1.exhaustAt }) {
             let hours = max(0, risk.exhaustAt.timeIntervalSince(now) / 3600)
-            var help = "\(windowText(risk.minutes))窗口预计 \(timeText(risk.exhaustAt)) 耗尽"
+            var help = L("%@窗口预计 %@ 耗尽", windowText(risk.minutes), timeText(risk.exhaustAt))
             if let reset = risk.resetsAt {
-                help += "，早于重置时间 \(timeText(reset))"
+                help += L("，早于重置时间 %@", timeText(reset))
             }
             help += "；" + basisText(risk.minutes, risk.ratePerHour) + "。"
             return UsageForecast(
                 values: values,
-                text: "\(windowText(risk.minutes))窗口预计 \(durationText(hours))后耗尽",
+                text: L("%@窗口预计 %@后耗尽", windowText(risk.minutes), durationText(hours)),
                 help: help,
                 warning: true,
                 remainingPercent: risk.remainingPercent,
@@ -781,10 +781,10 @@ enum UsageAnalytics {
             let hours = max(0, primaryProjection.exhaustAt.timeIntervalSince(now) / 3600)
             if let reset = primaryProjection.resetsAt {
                 let remaining = primaryProjection.remainingPercent
-                let resetText = "按\(basisText(primary.minutes, primaryProjection.ratePerHour))，窗口剩余 \(rateText(remaining))% 可撑到 \(timeText(reset)) 的重置。"
+                let resetText = L("按%@，窗口剩余 %@% 可撑到 %@ 的重置。", basisText(primary.minutes, primaryProjection.ratePerHour), rateText(remaining), timeText(reset))
                 return UsageForecast(
                     values: values,
-                    text: "可撑到重置（\(windowText(primary.minutes))）",
+                    text: L("可撑到重置（%@）", windowText(primary.minutes)),
                     help: resetText,
                     warning: remaining <= lowThreshold,
                     remainingPercent: remaining,
@@ -794,8 +794,8 @@ enum UsageAnalytics {
             }
             return UsageForecast(
                 values: values,
-                text: "预计 \(durationText(hours))后耗尽",
-                help: basisText(primary.minutes, primaryProjection.ratePerHour) + "，仅供参考。",
+                text: L("预计 %@后耗尽", durationText(hours)),
+                help: basisText(primary.minutes, primaryProjection.ratePerHour) + L("，仅供参考。"),
                 warning: primaryProjection.remainingPercent <= lowThreshold,
                 remainingPercent: primaryProjection.remainingPercent,
                 ratePerHour: primaryProjection.ratePerHour,
@@ -807,8 +807,8 @@ enum UsageAnalytics {
             let hours = max(0, projection.exhaustAt.timeIntervalSince(now) / 3600)
             return UsageForecast(
                 values: values,
-                text: "\(windowText(projection.minutes))窗口预计 \(durationText(hours))后耗尽",
-                help: basisText(projection.minutes, projection.ratePerHour) + "，仅供参考。",
+                text: L("%@窗口预计 %@后耗尽", windowText(projection.minutes), durationText(hours)),
+                help: basisText(projection.minutes, projection.ratePerHour) + L("，仅供参考。"),
                 warning: projection.remainingPercent <= lowThreshold,
                 remainingPercent: projection.remainingPercent,
                 ratePerHour: projection.ratePerHour,
@@ -819,8 +819,8 @@ enum UsageAnalytics {
         if sawZeroRate {
             return UsageForecast(
                 values: values,
-                text: "近期无明显消耗",
-                help: "近 7 天剩余比例趋势；近 1 小时速率与近 7 天净消耗都接近 0，暂无耗尽估算。",
+                text: L("近期无明显消耗"),
+                help: L("近 7 天剩余比例趋势；近 1 小时速率与近 7 天净消耗都接近 0，暂无耗尽估算。"),
                 warning: false,
                 remainingPercent: primary.remainingPercent,
                 ratePerHour: 0,
@@ -856,19 +856,19 @@ enum UsageAnalytics {
         usesDailyBasis: Bool
     ) -> String {
         if usesDailyBasis, let netDaily {
-            return "近 \(netDaily.days) 天净消耗 \(rateText(netDaily.daily))%/天"
+            return L("近 %@ 天净消耗 %@%/天", netDaily.days, rateText(netDaily.daily))
         }
         let recent = hourly ?? 0
         if recent >= dailyPerHour, recent > 0 {
             if let netDaily, netDaily.daily > 0 {
-                return "近 1 小时约消耗 \(rateText(recent))%/小时，近 \(netDaily.days) 天净消耗 \(rateText(netDaily.daily))%/天"
+                return L("近 1 小时约消耗 %@%/小时，近 %@ 天净消耗 %@%/天", rateText(recent), netDaily.days, rateText(netDaily.daily))
             }
-            return "近 1 小时约消耗 \(rateText(recent))%/小时"
+            return L("近 1 小时约消耗 %@%/小时", rateText(recent))
         }
         if let netDaily, netDaily.daily > 0 {
-            return "近 \(netDaily.days) 天净消耗 \(rateText(netDaily.daily))%/天，折算约 \(rateText(dailyPerHour))%/小时"
+            return L("近 %@ 天净消耗 %@%/天，折算约 %@%/小时", netDaily.days, rateText(netDaily.daily), rateText(dailyPerHour))
         }
-        return "按近期速度约 \(rateText(ratePerHour))%/小时"
+        return L("按近期速度约 %@%/小时", rateText(ratePerHour))
     }
 
     private static func rateText(_ value: Double) -> String {

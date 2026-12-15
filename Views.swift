@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct MenuContent: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var updates: UpdateChecker
+    /// 语言切换时 body 重算，所有 L() 文案随之更新。
+    @ObservedObject var localization = Localization.shared
     /// 键盘排序的落点：Tab 选中哪张卡片，⌥↑ / ⌥↓ 就移动哪张。
     @FocusState private var focusedCard: UsageProvider?
     /// 「复制诊断」按钮的两秒反馈：复制完短暂显示「已复制」。
@@ -21,6 +23,8 @@ struct MenuContent: View {
             header
             cardReorderShortcuts
             attentionStrip
+            // 读一次触发订阅：语言切换后 body 重算，全部 L() 文案刷新。
+            Color.clear.frame(height: 0).id(localization.language)
             updateBanner
             providerCards
             weeklySummary
@@ -40,7 +44,7 @@ struct MenuContent: View {
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("AI 余量")
+                Text(L("AI 余量"))
                     .font(.system(size: 16, weight: .bold))
                 if !store.minimalMode {
                     // 用不换行空格拼接：「Claude Code」「WorkBuddy」这类名字不允许被折行拆开。
@@ -60,14 +64,14 @@ struct MenuContent: View {
                 } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.clockwise")
-                        Text("刷新")
+                        Text(L("刷新"))
                     }
                     .font(.system(size: 11, weight: .medium))
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
                 .keyboardShortcut("r", modifiers: .command)
-                .help("立即重新采集五家数据（⌘R）")
+                .help(L("立即重新采集五家数据（⌘R）"))
             }
             Button {
                 openSettings()
@@ -79,8 +83,8 @@ struct MenuContent: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .keyboardShortcut(",", modifiers: .command)
-            .help("打开设置窗口（⌘,）：菜单栏显示、提醒、智能预警与平台开关")
-            .accessibilityLabel("设置")
+            .help(L("打开设置窗口（⌘,）：菜单栏显示、提醒、智能预警与平台开关"))
+            .accessibilityLabel(L("设置"))
         }
     }
 
@@ -96,18 +100,18 @@ struct MenuContent: View {
                 .truncationMode(.middle)
             Spacer(minLength: Token.spaceTight)
             settingChip(
-                "预警 \(store.lowBalanceThreshold)%",
+                L("预警 %@%", store.lowBalanceThreshold),
                 isOn: $store.alertLowBalance,
                 iconOn: "exclamationmark.triangle.fill",
                 iconOff: "exclamationmark.triangle",
-                help: "任一平台剩余低于 \(store.lowBalanceThreshold)% 时提醒"
+                help: L("任一平台剩余低于 %@% 时提醒", store.lowBalanceThreshold)
             )
             densityMenu
             Button {
                 openSettings()
             } label: {
                 HStack(spacing: 3) {
-                    Text("设置")
+                    Text(L("设置"))
                         .lineLimit(1)
                         .fixedSize()
                         .font(.system(size: 11, weight: .medium))
@@ -118,7 +122,7 @@ struct MenuContent: View {
             }
             .buttonStyle(.plain)
             .hitTarget(minHeight: 24)
-            .help("打开设置窗口（⌘,）")
+            .help(L("打开设置窗口（⌘,）"))
         }
         .font(Token.caption)
         .foregroundStyle(.secondary)
@@ -140,7 +144,7 @@ struct MenuContent: View {
                     .font(Token.caption)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 4)
-                Button("取消静音") {
+                Button(L("取消静音")) {
                     store.unmuteAttention()
                 }
                 .buttonStyle(.plain)
@@ -167,14 +171,14 @@ struct MenuContent: View {
                         .truncationMode(.middle)
                         .help(store.attentionItems.map { "\($0.title)：\($0.detail)" }.joined(separator: "\n"))
                     Spacer(minLength: 4)
-                    Button("静音") {
+                    Button(L("静音")) {
                         store.muteAttention()
                     }
                     .buttonStyle(.plain)
                     .font(Token.caption)
                     .foregroundStyle(attentionTint.opacity(0.9))
                     .hitTarget(minHeight: 24)
-                    .help("30 分钟内不再高亮菜单栏、也不再显示这条提示")
+                    .help(L("30 分钟内不再高亮菜单栏、也不再显示这条提示"))
                 }
                 .padding(.horizontal, Token.spaceTight + 2)
                 .padding(.vertical, 5)
@@ -188,18 +192,18 @@ struct MenuContent: View {
                         attentionRow(item)
                     }
                     HStack(spacing: 6) {
-                        Text("\(store.attentionItems.count) 项需要留意")
+                        Text(L("%@ 项需要留意", store.attentionItems.count))
                             .font(Token.caption)
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 4)
-                        Button("静音 30 分钟") {
+                        Button(L("静音 30 分钟")) {
                             store.muteAttention()
                         }
                         .buttonStyle(.plain)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(attentionTint.opacity(0.9))
                         .hitTarget(minHeight: 24)
-                        .help("30 分钟内不再高亮菜单栏、也不再显示这条提示")
+                        .help(L("30 分钟内不再高亮菜单栏、也不再显示这条提示"))
                     }
                 }
                 .padding(Token.spaceRow)
@@ -243,7 +247,7 @@ struct MenuContent: View {
                 .buttonStyle(.borderless)
                 .controlSize(.mini)
                 if item.canDismiss {
-                    Button("今天不再提醒") {
+                    Button(L("今天不再提醒")) {
                         store.dismissClaimToday(item.provider)
                     }
                     .buttonStyle(.plain)
@@ -262,7 +266,7 @@ struct MenuContent: View {
                     .font(.system(size: 17))
                     .foregroundStyle(Theme.qoder)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("新版本 \(release.version) 可用")
+                    Text(L("新版本 %@ 可用", release.version))
                         .font(.system(size: 11, weight: .semibold))
                     Text(updateSubtitle)
                         .font(Token.caption)
@@ -272,13 +276,13 @@ struct MenuContent: View {
                 }
                 Spacer(minLength: Token.spaceTight)
                 if let failure = updates.installFailure, let dmg = updates.readyInstallerURL {
-                    Button("打开安装包") {
+                    Button(L("打开安装包")) {
                         NSWorkspace.shared.open(dmg)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .font(.system(size: 10, weight: .medium))
-                    .help("自动安装失败（\(failure)）。点这里直接打开已下载的安装包，把 TokenTool 拖进「应用程序」即可")
+                    .help(L("自动安装失败（%@）。点这里直接打开已下载的安装包，把 TokenTool 拖进「应用程序」即可", failure))
                 }
                 Button(updates.primaryActionTitle) {
                     updates.performPrimaryAction()
@@ -310,11 +314,11 @@ struct MenuContent: View {
                 .font(.system(size: 16))
                 .foregroundStyle(failure == nil ? Theme.workbuddy : Theme.warning)
             VStack(alignment: .leading, spacing: 1) {
-                Text(failure == nil ? "已是最新版本 v\(updates.currentVersion)" : "检查更新失败")
+                Text(failure == nil ? L("已是最新版本 v%@", updates.currentVersion) : L("检查更新失败"))
                     .font(.system(size: 11, weight: .semibold))
                 Text(
                     failure == nil
-                        ? "上次检查 \(Format.time(updates.lastCheckAt)) · 启动时检查，常驻期间每 12 小时一次"
+                        ? L("上次检查 %@ · 启动时检查，常驻期间每 12 小时一次", Format.time(updates.lastCheckAt))
                         : failure!
                 )
                 .font(Token.caption)
@@ -322,7 +326,7 @@ struct MenuContent: View {
                 .lineLimit(2)
             }
             Spacer(minLength: Token.spaceTight)
-            Button("知道了") {
+            Button(L("知道了")) {
                 updates.dismissResult()
             }
             .buttonStyle(.bordered)
@@ -343,27 +347,27 @@ struct MenuContent: View {
     private var updateSubtitle: String {
         switch updates.state {
         case .downloading:
-            return "正在下载安装包…"
+            return L("正在下载安装包…")
         case .installing:
-            return "正在挂载并替换 /Applications 里的 TokenTool…"
+            return L("正在挂载并替换 /Applications 里的 TokenTool…")
         case .ready(_, _, let verified):
             if let failure = updates.installFailure {
-                return "自动安装失败：\(failure) · 可重试，或点「打开安装包」手动拖进「应用程序」"
+                return L("自动安装失败：%@ · 可重试，或点「打开安装包」手动拖进「应用程序」", failure)
             }
             guard verified else {
-                return "未找到校验值，SHA-256 未校验 · 需确认后才会打开"
+                return L("未找到校验值，SHA-256 未校验 · 需确认后才会打开")
             }
             return updates.canAutoInstall
-                ? "SHA-256 已校验 · 点「安装并重启」自动替换 /Applications 里的版本"
-                : "SHA-256 已校验 · 当前跑的不是 /Applications 里的版本，点按只会打开安装包"
+                ? L("SHA-256 已校验 · 点「安装并重启」自动替换 /Applications 里的版本")
+                : L("SHA-256 已校验 · 当前跑的不是 /Applications 里的版本，点按只会打开安装包")
         default:
-            return "当前 v\(updates.currentVersion)，可下载对应芯片安装包"
+            return L("当前 v%@，可下载对应芯片安装包", updates.currentVersion)
         }
     }
 
     private func releaseHelp(_ release: UpdateRelease) -> String {
         let notes = release.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !notes.isEmpty else { return "当前 v\(updates.currentVersion)" }
+        guard !notes.isEmpty else { return L("当前 v%@", updates.currentVersion) }
         return String(notes.prefix(500))
     }
 
@@ -393,14 +397,14 @@ struct MenuContent: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 1) {
-                Text("全部卡片都已隐藏")
+                Text(L("全部卡片都已隐藏"))
                     .font(Token.title)
-                Text("在「设置 → 界面 → 卡片」逐家打开")
+                Text(L("在「设置 → 界面 → 卡片」逐家打开"))
                     .font(Token.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: Token.spaceRow)
-            Button("全部显示") { store.showAllCards() }
+            Button(L("全部显示")) { store.showAllCards() }
                 .controlSize(.small)
         }
         .padding(Token.spaceCard)
@@ -422,12 +426,12 @@ struct MenuContent: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(descriptor.displayName)
                     .font(Token.title)
-                Text("已停用：不采集、不提醒、不告警")
+                Text(L("已停用：不采集、不提醒、不告警"))
                     .font(Token.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: Token.spaceRow)
-            Button("恢复") { store.setProviderDisabled(descriptor.id, false) }
+            Button(L("恢复")) { store.setProviderDisabled(descriptor.id, false) }
                 .controlSize(.small)
         }
         .padding(Token.spaceCard)
@@ -446,10 +450,10 @@ struct MenuContent: View {
                 .frame(width: 76, alignment: .leading)
                 .lineLimit(1)
             Spacer(minLength: 2)
-            Text("已停用")
+            Text(L("已停用"))
                 .font(Token.caption)
                 .foregroundStyle(.secondary)
-            Button("恢复") { store.setProviderDisabled(descriptor.id, false) }
+            Button(L("恢复")) { store.setProviderDisabled(descriptor.id, false) }
                 .controlSize(.small)
         }
         .frame(height: 30)
@@ -500,14 +504,14 @@ struct MenuContent: View {
     /// 菜单栏面板里拖动可能被系统弹窗抢走焦点，所以再给一组菜单项兜底。
     @ViewBuilder
     private func cardMenu(_ descriptor: ProviderDescriptor) -> some View {
-        Button("上移") { store.shiftCard(descriptor.id, by: -1) }
-        Button("下移") { store.shiftCard(descriptor.id, by: 1) }
-        Button("置顶") { store.shiftCard(descriptor.id, by: -store.cardOrder.count) }
+        Button(L("上移")) { store.shiftCard(descriptor.id, by: -1) }
+        Button(L("下移")) { store.shiftCard(descriptor.id, by: 1) }
+        Button(L("置顶")) { store.shiftCard(descriptor.id, by: -store.cardOrder.count) }
         Divider()
-        Button("隐藏此卡片", systemImage: "eye.slash") {
+        Button(L("隐藏此卡片"), systemImage: "eye.slash") {
             store.setCardVisible(descriptor.id, false)
         }
-        Button("恢复默认顺序") { store.resetCardOrder() }
+        Button(L("恢复默认顺序")) { store.resetCardOrder() }
     }
 
     private var minimalRows: some View {
@@ -574,9 +578,9 @@ struct MenuContent: View {
 
     /// 极简模式没有错误卡的位置，把「怎么办」并进悬停提示，至少让用户知道下一步。
     private func minimalHelp(_ provider: UsageProvider, _ descriptor: ProviderDescriptor) -> String {
-        var parts = [descriptor.displayName, minimalCaption(provider), cardFooter(provider), "双击打开 \(descriptor.clientName)"]
+        var parts = [descriptor.displayName, minimalCaption(provider), cardFooter(provider), L("双击打开 %@", descriptor.clientName)]
         if let advice = store.advice(for: provider) {
-            parts.append("怎么办：\(advice.hint)")
+            parts.append(L("怎么办：%@", advice.hint))
         }
         return parts.joined(separator: " · ")
     }
@@ -626,7 +630,7 @@ struct MenuContent: View {
     /// 页脚交代数据新鲜度和「还有几家被藏起来了」，免得数字少了一屏却找不到原因。
     private var minimalFooter: some View {
         HStack(spacing: Token.spaceTight) {
-            Text("更新于 \(Format.time(minimalLatestUpdate))")
+            Text(L("更新于 %@", Format.time(minimalLatestUpdate)))
             Spacer(minLength: Token.spaceTight)
             Text(minimalCountText)
         }
@@ -644,20 +648,20 @@ struct MenuContent: View {
 
     private var minimalCountText: String {
         let visible = store.panelProviders.count
-        guard store.hiddenCount > 0 else { return "\(visible) 张卡片" }
-        return "\(visible) 张 · 已隐藏 \(store.hiddenCount)"
+        guard store.hiddenCount > 0 else { return L("%@ 张卡片", visible) }
+        return L("%@ 张 · 已隐藏 %@", visible, store.hiddenCount)
     }
 
     /// 右侧口径：积分制给剩余比例，窗口制给窗口长度，只有余额的一家给单位。
     private func minimalCaption(_ provider: UsageProvider) -> String {
-        if store.inapplicableNote(for: provider) != nil { return "不适用" }
-        guard let result = store.result(for: provider), result.ok == true else { return "等待采集" }
+        if store.inapplicableNote(for: provider) != nil { return L("不适用") }
+        guard let result = store.result(for: provider), result.ok == true else { return L("等待采集") }
         switch provider.quotaKind {
         case .credits:
             guard let percent = creditsRemainingPercent(result), percent > 0 else { return provider.descriptor.creditUnit }
-            return "\(Format.percent(percent)) 剩余"
+            return L("%@ 剩余", Format.percent(percent))
         case .percentWindow:
-            guard let window = result.primaryWindow else { return "等待采集" }
+            guard let window = result.primaryWindow else { return L("等待采集") }
             return Format.window(window.windowMinutes)
         }
     }
@@ -677,7 +681,7 @@ struct MenuContent: View {
                         Image(systemName: "calendar")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(.secondary)
-                        Text("本周汇总")
+                        Text(L("本周汇总"))
                             .font(Token.title)
                         Spacer()
                         Text(weekRangeText(first.1))
@@ -693,7 +697,7 @@ struct MenuContent: View {
                     RoundedRectangle(cornerRadius: Token.radiusCard, style: .continuous)
                         .fill(Token.insetFill)
                 )
-                .help("只统计剩余量的下降，领取/重置带来的增加不计入；细条为本周消耗占当前总额度的比例。上周完全没有采样时不显示对比。")
+                .help(L("只统计剩余量的下降，领取/重置带来的增加不计入；细条为本周消耗占当前总额度的比例。上周完全没有采样时不显示对比。"))
             }
         }
     }
@@ -733,7 +737,7 @@ struct MenuContent: View {
             VStack(alignment: .trailing, spacing: 1) {
                 Text(weeklyValueText(weekly.thisWeek, isPercent: weekly.isPercent, unit: descriptor.creditUnit))
                     .font(Token.body)
-                Text(weekly.lastWeek.map { "上周 \(weeklyValueText($0, isPercent: weekly.isPercent, unit: descriptor.creditUnit))" } ?? "上周 —")
+                Text(weekly.lastWeek.map { L("上周 %@", weeklyValueText($0, isPercent: weekly.isPercent, unit: descriptor.creditUnit)) } ?? L("上周 —"))
                     .font(Token.caption)
                     .foregroundStyle(.secondary)
             }
@@ -741,7 +745,7 @@ struct MenuContent: View {
         }
         .help(total != nil || weekly.isPercent
                   ? ""
-                  : "\(descriptor.displayName) 查不到总额度，进度条按本周/上周较大值折算，只表示趋势。")
+                  : L("%@ 查不到总额度，进度条按本周/上周较大值折算，只表示趋势。", descriptor.displayName))
     }
 
     private func weeklyValueText(_ value: Double?, isPercent: Bool, unit: String) -> String {
@@ -773,7 +777,7 @@ struct MenuContent: View {
             onDoubleClick: {
                 Apps.open(bundleID: descriptor.clientBundleID, fallback: descriptor.clientAppPath)
             },
-            doubleClickHint: "双击打开 \(descriptor.clientName)"
+            doubleClickHint: L("双击打开 %@", descriptor.clientName)
         ) {
             providerContent(provider)
         }
@@ -791,19 +795,19 @@ struct MenuContent: View {
     }
 
     private func cardCaption(_ provider: UsageProvider) -> String {
-        if store.inapplicableNote(for: provider) != nil { return "不适用" }
-        guard let result = store.result(for: provider), result.ok == true else { return "等待采集" }
+        if store.inapplicableNote(for: provider) != nil { return L("不适用") }
+        guard let result = store.result(for: provider), result.ok == true else { return L("等待采集") }
         switch provider.quotaKind {
         case .credits:
             if provider.descriptor.creditLayout == .balanceOnly {
                 // 这一家只有余额、没有周期总额度，不能谎报成「等待采集」。
-                return "\(provider.descriptor.creditUnit)余额"
+                return L("%@余额", provider.descriptor.creditUnit)
             }
-            guard let total = result.total, total > 0 else { return "等待采集" }
-            return "剩余 / 共 \(Format.credits(total)) \(provider.descriptor.creditUnit)"
+            guard let total = result.total, total > 0 else { return L("等待采集") }
+            return L("剩余 / 共 %@ %@", Format.credits(total), provider.descriptor.creditUnit)
         case .percentWindow:
-            guard let window = result.primaryWindow else { return "等待采集" }
-            return "\(Format.window(window.windowMinutes))窗口剩余"
+            guard let window = result.primaryWindow else { return L("等待采集") }
+            return L("%@窗口剩余", Format.window(window.windowMinutes))
         }
     }
 
@@ -815,7 +819,7 @@ struct MenuContent: View {
         guard let insight = store.insight(for: provider), let today = insight.todayConsumed else { return nil }
         let current = consumptionText(today, percent: insight.isPercent)
         guard let yesterday = insight.yesterdayConsumed else { return current }
-        return "\(current) · 昨天 \(consumptionText(yesterday, percent: insight.isPercent))"
+        return L("%@ · 昨天 %@", current, consumptionText(yesterday, percent: insight.isPercent))
     }
 
     private func consumptionText(_ value: Double, percent: Bool) -> String {
@@ -825,28 +829,28 @@ struct MenuContent: View {
     private func cardFooter(_ provider: UsageProvider) -> String {
         let result = store.result(for: provider)
         if store.error(for: provider) != nil, result != nil {
-            return "上次成功 \(Format.time(result?.updatedDate))"
+            return L("上次成功 %@", Format.time(result?.updatedDate))
         }
         let updated = result?.updatedDate ?? store.lastCollectedAt(for: provider)
         // 采集器报告数据源太久没动过（Trae 3.4.17 起消耗后不再写积分日志）时明说，免得旧数被当成实时。
         if result?.stale == true {
-            return "更新于 \(Format.time(updated)) · 数据可能过期"
+            return L("更新于 %@ · 数据可能过期", Format.time(updated))
         }
-        return "更新于 \(Format.time(updated))"
+        return L("更新于 %@", Format.time(updated))
     }
 
     private func cardLinks(_ provider: UsageProvider) -> [ProviderLink] {
         let descriptor = provider.descriptor
         var links = [
             ProviderLink(
-                title: "打开",
+                title: L("打开"),
                 icon: "arrow.up.forward.app",
                 help: descriptor.clientHelp
             ) {
                 Apps.open(bundleID: descriptor.clientBundleID, fallback: descriptor.clientAppPath)
             },
             ProviderLink(
-                title: "官网",
+                title: L("官网"),
                 icon: "globe",
                 help: descriptor.websiteHelp
             ) {
@@ -925,8 +929,8 @@ struct MenuContent: View {
                 let planUsed = result.planUsed ?? 0
                 if addonTotal > 0 {
                     UsageBar(
-                        label: "附加额度",
-                        detail: "已用 \(Format.credits(addonUsed)) / \(Format.credits(addonTotal))",
+                        label: L("附加额度"),
+                        detail: L("已用 %@ / %@", Format.credits(addonUsed), Format.credits(addonTotal)),
                         fraction: addonUsed / addonTotal,
                         tint: descriptor.color,
                         lowThreshold: barLowThreshold
@@ -934,25 +938,25 @@ struct MenuContent: View {
                 }
                 if planTotal > 0 {
                     UsageBar(
-                        label: "套餐额度",
-                        detail: "已用 \(Format.credits(planUsed)) / \(Format.credits(planTotal))",
+                        label: L("套餐额度"),
+                        detail: L("已用 %@ / %@", Format.credits(planUsed), Format.credits(planTotal)),
                         fraction: planUsed / planTotal,
                         tint: descriptor.color,
                         lowThreshold: barLowThreshold
                     )
                 }
                 if addonTotal == 0 && planTotal == 0 {
-                    Text("当前套餐未包含额度")
+                    Text(L("当前套餐未包含额度"))
                         .font(Token.meta)
                         .foregroundStyle(.secondary)
                 }
                 if let expires = result.planExpiresAt, expires != "N/A", !expires.isEmpty {
-                    Text("套餐到期 \(expires)")
+                    Text(L("套餐到期 %@", expires))
                         .font(Token.caption)
                         .foregroundStyle(.secondary)
                 }
                 if let org = result.orgResourcePackage, org != "N/A", !org.isEmpty {
-                    Text("组织资源包 \(org)")
+                    Text(L("组织资源包 %@", org))
                         .font(Token.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -962,14 +966,14 @@ struct MenuContent: View {
             case .resourcePackage:
                 if let total = result.total, total > 0 {
                     UsageBar(
-                        label: "额度",
-                        detail: "已用 \(Format.credits(result.used)) / \(Format.credits(total))",
+                        label: L("额度"),
+                        detail: L("已用 %@ / %@", Format.credits(result.used), Format.credits(total)),
                         fraction: (result.usedPercent ?? 0) / 100,
                         tint: descriptor.color,
                         lowThreshold: barLowThreshold
                     )
                     if let packages = result.packages, packages > 0 {
-                        Text("\(packages) 个资源包")
+                        Text(L("%@ 个资源包", packages))
                             .font(Token.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -977,21 +981,21 @@ struct MenuContent: View {
                     forecastRow(provider, tint: descriptor.color)
                     budgetProjectionRow(provider)
                 } else {
-                    Text("暂无可用的额度资源包")
+                    Text(L("暂无可用的额度资源包"))
                         .font(Token.meta)
                         .foregroundStyle(.secondary)
                 }
             case .balanceOnly:
                 if result.remaining != nil {
                     // 客户端只在积分变动时往日志里写一行，所以要说清数据可能滞后。
-                    Text("余额取自 \(descriptor.clientName) 客户端日志，仅在积分变动时更新，可能滞后于客户端面板")
+                    Text(L("余额取自 %@ 客户端日志，仅在积分变动时更新，可能滞后于客户端面板", descriptor.clientName))
                         .font(Token.caption)
                         .foregroundStyle(.secondary)
                     insightRow(provider)
                     forecastRow(provider, tint: descriptor.color)
                     budgetProjectionRow(provider)
                 } else {
-                    Text("日志里还没有积分记录，请在 \(descriptor.clientName) 里打开一次额度面板")
+                    Text(L("日志里还没有积分记录，请在 %@ 里打开一次额度面板", descriptor.clientName))
                         .font(Token.meta)
                         .foregroundStyle(.secondary)
                 }
@@ -1014,41 +1018,41 @@ struct MenuContent: View {
                 let addonUsed = result.addonUsed ?? 0
                 if planTotal > 0 {
                     UsageBar(
-                        label: "套餐额度",
-                        detail: "已用 \(Format.credits(planUsed)) / \(Format.credits(planTotal))",
+                        label: L("套餐额度"),
+                        detail: L("已用 %@ / %@", Format.credits(planUsed), Format.credits(planTotal)),
                         fraction: planUsed / planTotal,
                         tint: descriptor.color,
                         lowThreshold: barLowThreshold
                     )
                 } else if addonTotal > 0 {
                     UsageBar(
-                        label: "附加额度",
-                        detail: "已用 \(Format.credits(addonUsed)) / \(Format.credits(addonTotal))",
+                        label: L("附加额度"),
+                        detail: L("已用 %@ / %@", Format.credits(addonUsed), Format.credits(addonTotal)),
                         fraction: addonUsed / addonTotal,
                         tint: descriptor.color,
                         lowThreshold: barLowThreshold
                     )
                 } else {
-                    Text("当前套餐未包含额度")
+                    Text(L("当前套餐未包含额度"))
                         .font(Token.meta)
                         .foregroundStyle(.secondary)
                 }
             case .resourcePackage:
                 if let total = result.total, total > 0 {
                     UsageBar(
-                        label: "额度",
-                        detail: "已用 \(Format.credits(result.used)) / \(Format.credits(total))",
+                        label: L("额度"),
+                        detail: L("已用 %@ / %@", Format.credits(result.used), Format.credits(total)),
                         fraction: (result.usedPercent ?? 0) / 100,
                         tint: descriptor.color,
                         lowThreshold: barLowThreshold
                     )
                 } else {
-                    Text("暂无可用的额度资源包")
+                    Text(L("暂无可用的额度资源包"))
                         .font(Token.meta)
                         .foregroundStyle(.secondary)
                 }
             case .balanceOnly:
-                Text(result.remaining != nil ? "余额取自客户端日志" : "日志里还没有积分记录")
+                Text(result.remaining != nil ? L("余额取自客户端日志") : L("日志里还没有积分记录"))
                     .font(Token.caption)
                     .foregroundStyle(.secondary)
             }
@@ -1066,39 +1070,39 @@ struct MenuContent: View {
             if let windows = result.windows, !windows.isEmpty {
                 ForEach(windows) { window in
                     UsageBar(
-                        label: "\(Format.window(window.windowMinutes))窗口",
-                        detail: "已用 \(Format.percent(window.usedPercent)) · 剩余 \(Format.percent(window.remainingPercent))",
+                        label: L("%@窗口", Format.window(window.windowMinutes)),
+                        detail: L("已用 %@ · 剩余 %@", Format.percent(window.usedPercent), Format.percent(window.remainingPercent)),
                         fraction: (window.usedPercent ?? 0) / 100,
                         tint: descriptor.color,
                         lowThreshold: barLowThreshold
                     )
                 }
                 if let reset = windows.first?.resetsAt {
-                    Text("重置于 \(Format.reset(reset))")
+                    Text(L("重置于 %@", Format.reset(reset)))
                         .font(Token.caption)
                         .foregroundStyle(.secondary)
                 }
             } else {
-                Text("当前账号没有限额窗口")
+                Text(L("当前账号没有限额窗口"))
                     .font(Token.meta)
                     .foregroundStyle(.secondary)
             }
             HStack(spacing: 8) {
-                Text("额外额度")
+                Text(L("额外额度"))
                 Spacer()
                 if let credits = result.credits, credits.hasCredits == true {
-                    Text(credits.unlimited == true ? "无限" : "余额 \(Format.credits(credits.balance, digits: 2))")
+                    Text(credits.unlimited == true ? L("无限") : L("余额 %@", Format.credits(credits.balance, digits: 2)))
                 } else {
-                    Text("无")
+                    Text(L("无"))
                 }
             }
             .font(Token.caption)
             .foregroundStyle(.secondary)
             if let resetCredits = result.resetCredits, resetCredits > 0 {
                 HStack(spacing: 8) {
-                    Text("重置积分")
+                    Text(L("重置积分"))
                     Spacer()
-                    Text("\(resetCredits) 个")
+                    Text(L("%@ 个", resetCredits))
                 }
                 .font(Token.caption)
                 .foregroundStyle(.secondary)
@@ -1115,14 +1119,14 @@ struct MenuContent: View {
         if let result = store.result(for: provider) {
             if let window = result.primaryWindow {
                 UsageBar(
-                    label: "\(Format.window(window.windowMinutes))窗口",
-                    detail: "已用 \(Format.percent(window.usedPercent)) · 剩余 \(Format.percent(window.remainingPercent))",
+                    label: L("%@窗口", Format.window(window.windowMinutes)),
+                    detail: L("已用 %@ · 剩余 %@", Format.percent(window.usedPercent), Format.percent(window.remainingPercent)),
                     fraction: (window.usedPercent ?? 0) / 100,
                     tint: provider.descriptor.color,
                     lowThreshold: barLowThreshold
                 )
             } else {
-                Text("当前账号没有限额窗口")
+                Text(L("当前账号没有限额窗口"))
                     .font(Token.meta)
                     .foregroundStyle(.secondary)
             }
@@ -1136,43 +1140,43 @@ struct MenuContent: View {
         switch store.qoderSetup {
         case .installing:
             links.append(ProviderLink(
-                title: "安装中",
+                title: L("安装中"),
                 icon: "arrow.down.circle",
-                help: "正在下载并执行官方安装脚本，约需 1-2 分钟"
+                help: L("正在下载并执行官方安装脚本，约需 1-2 分钟")
             ) {})
         case .preparing:
             links.append(ProviderLink(
-                title: "准备授权",
+                title: L("准备授权"),
                 icon: "link",
-                help: "正在获取登录授权链接"
+                help: L("正在获取登录授权链接")
             ) {})
         case .waitingAuth(let url):
             links.append(ProviderLink(
-                title: "等待授权",
+                title: L("等待授权"),
                 icon: "link",
-                help: "在浏览器完成登录后会自动刷新；点击可重新打开授权页"
+                help: L("在浏览器完成登录后会自动刷新；点击可重新打开授权页")
             ) {
                 NSWorkspace.shared.open(url)
             })
             links.append(ProviderLink(
-                title: "取消",
+                title: L("取消"),
                 icon: "xmark",
-                help: "取消本次登录"
+                help: L("取消本次登录")
             ) {
                 store.cancelQoderSetup()
             })
         case .failed(let message):
             links.append(ProviderLink(
-                title: "重试登录",
+                title: L("重试登录"),
                 icon: "arrow.clockwise",
                 help: message
             ) {
                 store.loginQoderCLI()
             })
             links.append(ProviderLink(
-                title: "终端处理",
+                title: L("终端处理"),
                 icon: "terminal",
-                help: "授权页无法完成时，在终端手动执行登录：" + message
+                help: L("授权页无法完成时，在终端手动执行登录：") + message
             ) {
                 Apps.openTerminal("~/.local/bin/qoderclicn login")
             })
@@ -1213,13 +1217,13 @@ struct MenuContent: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(projection.overBudget ? Theme.warning : Color.secondary)
-            .help("本月已消耗 \(Format.credits(projection.monthToDate)) \(provider.descriptor.creditUnit)，按第 \(projection.dayOfMonth)/\(projection.daysInMonth) 天的日均外推到月底；领取/重置带来的增加不计入。")
+            .help(L("本月已消耗 %@ %@，按第 %@/%@ 天的日均外推到月底；领取/重置带来的增加不计入。", Format.credits(projection.monthToDate), provider.descriptor.creditUnit, projection.dayOfMonth, projection.daysInMonth))
         }
     }
 
     private func budgetLine(_ projection: MonthlyProjection, unit: String) -> String {
-        let base = "预计月末 \(Format.credits(projection.projectedMonthEnd)) \(unit) · 预算 \(projection.budget)"
-        return projection.overBudget ? base + "（预计超出）" : base
+        let base = L("预计月末 %@ %@ · 预算 %@", Format.credits(projection.projectedMonthEnd), unit, projection.budget)
+        return projection.overBudget ? base + L("（预计超出）") : base
     }
 
     @ViewBuilder
@@ -1234,17 +1238,17 @@ struct MenuContent: View {
                 Spacer(minLength: 0)
             }
             .foregroundStyle(.secondary)
-            .help("按本机历史采样估算，领取或重置带来的增加不计入消耗；日均需至少 6 小时样本，已观察 \(insight.observedDays) 天。")
+            .help(L("按本机历史采样估算，领取或重置带来的增加不计入消耗；日均需至少 6 小时样本，已观察 %@ 天。", insight.observedDays))
         }
     }
 
     private func insightText(_ insight: UsageInsight, unit: String) -> String {
         let today = insight.todayConsumed.map {
-            "今日消耗 \(insightValue($0, percent: insight.isPercent, unit: unit))"
-        } ?? "今日消耗 --"
+            L("今日消耗 %@", insightValue($0, percent: insight.isPercent, unit: unit))
+        } ?? L("今日消耗 --")
         let average = insight.dailyAverage.map {
-            "近7日日均 \(insightValue($0, percent: insight.isPercent, unit: unit))/天"
-        } ?? "近7日日均 --"
+            L("近7日日均 %@/天", insightValue($0, percent: insight.isPercent, unit: unit))
+        } ?? L("近7日日均 --")
         return "\(today) · \(average)"
     }
 
@@ -1256,7 +1260,7 @@ struct MenuContent: View {
     }
 
     private var emptyContent: some View {
-        Text("暂无数据")
+        Text(L("暂无数据"))
             .font(Token.meta)
             .foregroundStyle(.secondary)
     }
@@ -1277,80 +1281,80 @@ struct MenuContent: View {
 
     @ViewBuilder
     private var interfaceSettings: some View {
-        settingRow("界面") {
+        settingRow(L("界面")) {
             ForEach(PanelDensity.allCases) { density in
                 densityChip(density)
             }
         }
-        settingRow("趋势") {
+        settingRow(L("趋势")) {
             ForEach(UsageAnalytics.chartRangeOptions, id: \.self) { days in
                 rangeChip(days)
             }
         }
         // 隐藏只摘面板卡片，采集、历史、菜单栏、提醒都不受影响，所以这里给全量列表。
-        settingWideRow("卡片") {
+        settingWideRow(L("卡片")) {
             ForEach(store.orderedProviders, id: \.id) { descriptor in
                 settingChip(
                     descriptor.displayName,
                     isOn: store.cardVisibilityBinding(for: descriptor.id),
                     iconOn: "eye.fill",
                     iconOff: "eye.slash",
-                    help: "在面板显示 \(descriptor.displayName) 卡片；隐藏后仍照常采集、提醒，也仍可进菜单栏"
+                    help: L("在面板显示 %@ 卡片；隐藏后仍照常采集、提醒，也仍可进菜单栏", descriptor.displayName)
                 )
             }
         }
-        settingRow("快捷键") {
+        settingRow(L("快捷键")) {
             settingChip(
-                "⌥⇧T 面板",
+                L("⌥⇧T 面板"),
                 isOn: $store.hotKeyEnabled,
                 iconOn: "keyboard.fill",
                 iconOff: "keyboard",
-                help: "在任意应用中按 ⌥⇧T 展开或收起面板，无需辅助访问权限"
+                help: L("在任意应用中按 ⌥⇧T 展开或收起面板，无需辅助访问权限")
             )
         }
-        settingRow("动效") {
+        settingRow(L("动效")) {
             settingChip(
-                "背景波形",
+                L("背景波形"),
                 isOn: $store.waveBackdropEnabled,
                 iconOn: "sparkles",
                 iconOff: "sparkles",
-                help: "面板底层缓慢流动的波形背景；关掉更省电，系统开启「减弱透明度」时自动隐藏"
+                help: L("面板底层缓慢流动的波形背景；关掉更省电，系统开启「减弱透明度」时自动隐藏")
             )
         }
     }
 
     @ViewBuilder
     private var menuBarSettings: some View {
-        settingRow("样式") {
+        settingRow(L("样式")) {
             ForEach(MenuBarStyle.allCases) { style in
                 styleChip(style)
             }
         }
-        settingWideRow("菜单栏") {
+        settingWideRow(L("菜单栏")) {
             ForEach(store.orderedProviders, id: \.id) { descriptor in
                 settingChip(
                     descriptor.displayName,
                     isOn: store.menuBarBinding(for: descriptor.id),
                     iconOn: "eye.fill",
                     iconOff: "eye.slash",
-                    help: "在菜单栏显示 \(descriptor.displayName)"
+                    help: L("在菜单栏显示 %@", descriptor.displayName)
                 )
             }
         }
-        settingRow("注意力") {
+        settingRow(L("注意力")) {
             settingChip(
-                "高亮",
+                L("高亮"),
                 isOn: $store.menuBarHighlight,
                 iconOn: "paintbrush.pointed.fill",
                 iconOff: "paintbrush.pointed",
-                help: "有告警时菜单栏文字变红并加 ⚠，待领取时变橙色"
+                help: L("有告警时菜单栏文字变红并加 ⚠，待领取时变橙色")
             )
             settingChip(
-                "闪动",
+                L("闪动"),
                 isOn: $store.menuBarBlink,
                 iconOn: "lightbulb.fill",
                 iconOff: "lightbulb",
-                help: "新提醒出现后菜单栏闪动 60 秒，打开面板即停止"
+                help: L("新提醒出现后菜单栏闪动 60 秒，打开面板即停止")
             )
         }
     }
@@ -1358,13 +1362,13 @@ struct MenuContent: View {
     /// 采集相关：Trae 实时采集的自动跟随与手动重启。重启会关掉 Trae，所以默认不静默动手。
     @ViewBuilder
     private var collectionSettings: some View {
-        settingRow("Trae 实时") {
+        settingRow(L("Trae 实时")) {
             settingChip(
-                "自动跟随",
+                L("自动跟随"),
                 isOn: $store.traeAutoFollowEnabled,
                 iconOn: "bolt.horizontal.circle.fill",
                 iconOff: "bolt.horizontal.circle",
-                help: "Trae 刚启动且没带调试端口时，自动重启它以启用实时采集（首次会先询问）"
+                help: L("Trae 刚启动且没带调试端口时，自动重启它以启用实时采集（首次会先询问）")
             )
             Button {
                 store.startTraeLiveNow()
@@ -1372,23 +1376,23 @@ struct MenuContent: View {
                 chipSurface(active: false) {
                     HStack(spacing: 4) {
                         Image(systemName: store.traeLivePhase == .idle ? "arrow.clockwise" : "hourglass")
-                        Text(store.traeLivePhase == .idle ? "立即重启" : "重启中")
+                        Text(store.traeLivePhase == .idle ? L("立即重启") : L("重启中"))
                             .monospacedDigit()
                     }
                 }
             }
             .buttonStyle(.plain)
             .disabled(store.traeLivePhase != .idle)
-            .help("退出 Trae 并带调试端口重新启动，立即启用实时采集（会先询问）")
+            .help(L("退出 Trae 并带调试端口重新启动，立即启用实时采集（会先询问）"))
         }
-        settingWideRow("平台") {
+        settingWideRow(L("平台")) {
             ForEach(store.orderedProviders, id: \.id) { descriptor in
                 settingChip(
                     descriptor.displayName,
                     isOn: store.providerEnabledBinding(for: descriptor.id),
                     iconOn: "power",
                     iconOff: "poweroff",
-                    help: "停用后不采集、不提醒、不告警，菜单栏也不显示；Trae 不会再被自动重启"
+                    help: L("停用后不采集、不提醒、不告警，菜单栏也不显示；Trae 不会再被自动重启")
                 )
             }
         }
@@ -1424,7 +1428,7 @@ struct MenuContent: View {
     }
 
     private var reminderSettings: some View {
-        settingWideRow("提醒") {
+        settingWideRow(L("提醒")) {
             ForEach(store.orderedProviders, id: \.id) { descriptor in
                 reminderChip(descriptor)
             }
@@ -1454,7 +1458,7 @@ struct MenuContent: View {
             .opacity(0.45)
             .help(reminderHelp(descriptor))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(descriptor.displayName) 提醒不可用")
+            .accessibilityLabel(L("%@ 提醒不可用", descriptor.displayName))
             .accessibilityHint(reminderHelp(descriptor))
         }
     }
@@ -1463,60 +1467,60 @@ struct MenuContent: View {
     private func reminderHelp(_ descriptor: ProviderDescriptor) -> String {
         switch descriptor.claimReminder {
         case .daily(let hour, let grant, _):
-            return "每天 \(String(format: "%02d", hour)):00 提醒领取 \(descriptor.displayName) \(grant)"
+            return L("每天 %@:00 提醒领取 %@ %@", String(format: "%02d", hour), descriptor.displayName, grant)
         case .windowReset:
-            return "\(descriptor.displayName) 额度重置时提醒"
+            return L("%@ 额度重置时提醒", descriptor.displayName)
         case .none:
-            return "\(descriptor.displayName) 已取消每日签到，也没有可读的额度重置窗口，因此没有提醒"
+            return L("%@ 已取消每日签到，也没有可读的额度重置窗口，因此没有提醒", descriptor.displayName)
         }
     }
 
     @ViewBuilder
     private var alertSettings: some View {
-        settingRow("智能预警") {
+        settingRow(L("智能预警")) {
             settingChip(
-                "低额度",
+                L("低额度"),
                 isOn: $store.alertLowBalance,
                 iconOn: "exclamationmark.triangle.fill",
                 iconOff: "exclamationmark.triangle",
-                help: "剩余低于 \(store.lowBalanceThreshold)% 时提醒"
+                help: L("剩余低于 %@% 时提醒", store.lowBalanceThreshold)
             )
             settingChip(
-                "重置前耗尽",
+                L("重置前耗尽"),
                 isOn: $store.alertExhaustion,
                 iconOn: "clock.fill",
                 iconOff: "clock",
-                help: "Codex 预计在额度重置前耗尽时提醒"
+                help: L("Codex 预计在额度重置前耗尽时提醒")
             )
             settingChip(
-                "消耗加速",
+                L("消耗加速"),
                 isOn: $store.alertAcceleration,
                 iconOn: "bolt.fill",
                 iconOff: "bolt",
-                help: "近 15 分钟消耗速度明显高于此前 1 小时时提醒"
+                help: L("近 15 分钟消耗速度明显高于此前 1 小时时提醒")
             )
         }
         if store.alertLowBalance {
-            settingRow("低额度阈值") {
+            settingRow(L("低额度阈值")) {
                 ForEach([10, 20, 30], id: \.self) { value in
                     thresholdChip(value)
                 }
             }
         }
-        settingRow("月度预算") {
+        settingRow(L("月度预算")) {
             TextField("0", value: $store.monthlyBudget, format: .number)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 76)
                 .font(.system(size: 10))
                 .monospacedDigit()
-            Text("额度")
+            Text(L("额度"))
                 .font(Token.caption)
                 .foregroundStyle(.secondary)
-            Text("0 关闭")
+            Text(L("0 关闭"))
                 .font(Token.caption)
                 .foregroundStyle(.tertiary)
         }
-        .help("额度制平台本月消耗超过该值时提醒，每家独立计数；填 0 关闭。")
+        .help(L("额度制平台本月消耗超过该值时提醒，每家独立计数；填 0 关闭。"))
     }
 
     private func thresholdChip(_ value: Int) -> some View {
@@ -1529,8 +1533,8 @@ struct MenuContent: View {
             }
         }
         .buttonStyle(.plain)
-        .help("低于 \(value)% 时提醒，恢复至 \(value + Int(UsageAnalytics.lowRecoveryGap))% 以上后重新布防")
-        .accessibilityLabel("低额度阈值 \(value)%")
+        .help(L("低于 %@% 时提醒，恢复至 %@% 以上后重新布防", value, value + Int(UsageAnalytics.lowRecoveryGap)))
+        .accessibilityLabel(L("低额度阈值 %@%", value))
         .accessibilityAddTraits(store.lowBalanceThreshold == value ? .isSelected : [])
     }
 
@@ -1612,7 +1616,7 @@ struct MenuContent: View {
         }
         .buttonStyle(.plain)
         .help(density.help)
-        .accessibilityLabel("显示密度 \(density.title)")
+        .accessibilityLabel(L("显示密度 %@", density.title))
         .accessibilityAddTraits(store.density == density ? .isSelected : [])
     }
 
@@ -1622,13 +1626,13 @@ struct MenuContent: View {
             store.chartRange = days
         } label: {
             chipSurface(active: store.chartRange == days) {
-                Text("\(days) 天")
+                Text(L("%@ 天", days))
                     .monospacedDigit()
             }
         }
         .buttonStyle(.plain)
-        .help("趋势图显示近 \(days) 天；耗尽预测与日均仍按近 7 天计算")
-        .accessibilityLabel("趋势范围 \(days) 天")
+        .help(L("趋势图显示近 %@ 天；耗尽预测与日均仍按近 7 天计算", days))
+        .accessibilityLabel(L("趋势范围 %@ 天", days))
         .accessibilityAddTraits(store.chartRange == days ? .isSelected : [])
     }
 
@@ -1642,8 +1646,8 @@ struct MenuContent: View {
             }
         }
         .buttonStyle(.plain)
-        .help("菜单栏显示 \(style.sample)")
-        .accessibilityLabel("菜单栏样式 \(style.title)")
+        .help(L("菜单栏显示 %@", style.sample))
+        .accessibilityLabel(L("菜单栏样式 %@", style.title))
         .accessibilityAddTraits(store.menuBarStyle == style ? .isSelected : [])
     }
 
@@ -1670,7 +1674,7 @@ struct MenuContent: View {
         .help("\(help)（\(isOn.wrappedValue ? "已开启" : "已关闭")）")
         // 开关状态不能只靠图标和底色表达：补上标签、取值与选中态，VoiceOver 才读得出开没开。
         .accessibilityLabel(title)
-        .accessibilityValue(isOn.wrappedValue ? "已开启" : "已关闭")
+        .accessibilityValue(isOn.wrappedValue ? L("已开启") : L("已关闭"))
         .accessibilityHint(help)
         .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
     }
@@ -1692,7 +1696,7 @@ struct MenuContent: View {
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .hitTarget(minHeight: 24)
-            .help("打开项目源码")
+            .help(L("打开项目源码"))
             Text("·")
                 .foregroundStyle(.quaternary)
             Button("MIT") {
@@ -1705,13 +1709,13 @@ struct MenuContent: View {
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .hitTarget(minHeight: 24)
-            .help("查看随应用附带的 MIT 许可证")
+            .help(L("查看随应用附带的 MIT 许可证"))
             if let lastCheckAt = updates.lastCheckAt {
                 Text("·")
                     .foregroundStyle(.quaternary)
-                Text("检查于 \(Format.ago(lastCheckAt))")
+                Text(L("检查于 %@", Format.ago(lastCheckAt)))
                     .foregroundStyle(.tertiary)
-                    .help("GitHub Releases 检查节奏：每次启动查一次，常驻期间每 12 小时一次；也可点击右侧按钮立即检查")
+                    .help(L("GitHub Releases 检查节奏：每次启动查一次，常驻期间每 12 小时一次；也可点击右侧按钮立即检查"))
             }
             Spacer(minLength: 4)
             updateControl
@@ -1726,36 +1730,36 @@ struct MenuContent: View {
             HStack(spacing: 4) {
                 ProgressView()
                     .controlSize(.mini)
-                Text("检查中")
+                Text(L("检查中"))
             }
             .foregroundStyle(.secondary)
         case .downloading:
             HStack(spacing: 4) {
                 ProgressView()
                     .controlSize(.mini)
-                Text("下载中")
+                Text(L("下载中"))
             }
             .foregroundStyle(.secondary)
         case .installing:
             HStack(spacing: 4) {
                 ProgressView()
                     .controlSize(.mini)
-                Text("安装中")
+                Text(L("安装中"))
             }
             .foregroundStyle(.secondary)
         case .ready:
-            Text("安装包已就绪")
+            Text(L("安装包已就绪"))
                 .foregroundStyle(.secondary)
         case .upToDate:
-            Button("已是最新 · \(Format.time(updates.lastCheckAt))") {
+            Button(L("已是最新 · %@", Format.time(updates.lastCheckAt))) {
                 updates.checkFromUser()
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .hitTarget(minHeight: 24)
-            .help("上次检查 \(Format.ago(updates.lastCheckAt))；启动时自动检查，常驻期间每 12 小时一次，点击立即重新检查")
+            .help(L("上次检查 %@；启动时自动检查，常驻期间每 12 小时一次，点击立即重新检查", Format.ago(updates.lastCheckAt)))
         case .failed(let message):
-            Button("重试检查") {
+            Button(L("重试检查")) {
                 updates.checkFromUser()
             }
             .buttonStyle(.plain)
@@ -1763,13 +1767,13 @@ struct MenuContent: View {
             .hitTarget(minHeight: 24)
             .help(message)
         case .idle, .available:
-            Button("检查更新") {
+            Button(L("检查更新")) {
                 updates.checkFromUser()
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .hitTarget(minHeight: 24)
-            .help("从 GitHub Releases 检查新版本（当前 v\(updates.currentVersion)）")
+            .help(L("从 GitHub Releases 检查新版本（当前 v%@）", updates.currentVersion))
         }
     }
 
@@ -1781,35 +1785,35 @@ struct MenuContent: View {
                     set: { store.setLaunchAtLogin($0) }
                 )
             ) {
-                Text("开机启动")
+                Text(L("开机启动"))
                     .font(.system(size: 11))
             }
             .toggleStyle(.switch)
             .controlSize(.mini)
             Spacer()
             Menu {
-                Button("近 7 天") { store.exportHistory(days: 7) }
-                Button("近 14 天") { store.exportHistory(days: 14) }
-                Button("近 30 天") { store.exportHistory(days: 30) }
-                Button("近 90 天") { store.exportHistory(days: 90) }
+                Button(L("近 7 天")) { store.exportHistory(days: 7) }
+                Button(L("近 14 天")) { store.exportHistory(days: 14) }
+                Button(L("近 30 天")) { store.exportHistory(days: 30) }
+                Button(L("近 90 天")) { store.exportHistory(days: 90) }
             } label: {
-                Text("导出")
+                Text(L("导出"))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
             .hitTarget()
-            .help("按范围导出用量历史为 CSV")
-            Button("诊断") {
+            .help(L("按范围导出用量历史为 CSV"))
+            Button(L("诊断")) {
                 Apps.revealDiagnostics()
             }
             .buttonStyle(.plain)
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
             .hitTarget()
-            .help("在 Finder 中显示本地诊断日志（已脱敏，不含凭据与账号信息）")
-            Button(copiedDiagnostics ? "已复制" : "复制诊断") {
+            .help(L("在 Finder 中显示本地诊断日志（已脱敏，不含凭据与账号信息）"))
+            Button(copiedDiagnostics ? L("已复制") : L("复制诊断")) {
                 Apps.copy(store.diagnosticsSummary())
                 copiedDiagnostics = true
                 copiedReset?.cancel()
@@ -1823,8 +1827,8 @@ struct MenuContent: View {
             .font(.system(size: 11))
             .foregroundStyle(copiedDiagnostics ? Theme.workbuddy : Color.secondary)
             .hitTarget()
-            .help("复制脱敏诊断摘要（版本、各平台采集状态与最近日志），提问题时直接粘贴")
-            Button("退出") {
+            .help(L("复制脱敏诊断摘要（版本、各平台采集状态与最近日志），提问题时直接粘贴"))
+            Button(L("退出")) {
                 NSApplication.shared.terminate(nil)
             }
             .buttonStyle(.plain)
@@ -1846,11 +1850,11 @@ enum SettingsGroup: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .alerts: return "智能预警"
-        case .interface: return "界面"
-        case .menuBar: return "菜单栏"
-        case .reminders: return "提醒"
-        case .collection: return "采集"
+        case .alerts: return L("智能预警")
+        case .interface: return L("界面")
+        case .menuBar: return L("菜单栏")
+        case .reminders: return L("提醒")
+        case .collection: return L("采集")
         }
     }
 }

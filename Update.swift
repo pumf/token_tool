@@ -157,13 +157,13 @@ private enum UpdateError: Error {
     var message: String {
         switch self {
         case .badResponse:
-            return "GitHub 返回了无法识别的版本信息"
+            return L("GitHub 返回了无法识别的版本信息")
         case .http(let code):
-            return code == 403 ? "GitHub 访问受限，请稍后重试" : "GitHub 返回 HTTP \(code)"
+            return code == 403 ? L("GitHub 访问受限，请稍后重试") : L("GitHub 返回 HTTP %@", code)
         case .invalidDownload:
-            return "下载的安装包无效"
+            return L("下载的安装包无效")
         case .checksumMismatch:
-            return "安装包 SHA-256 校验失败，请重试或从 Release 页面手动下载"
+            return L("安装包 SHA-256 校验失败，请重试或从 Release 页面手动下载")
         }
     }
 }
@@ -197,10 +197,10 @@ enum UpdateInstaller {
             timeout: 90
         )
         guard let source = mountedApp(in: mount) else {
-            throw Failure(message: "安装包里找不到 TokenTool.app")
+            throw Failure(message: L("安装包里找不到 TokenTool.app"))
         }
         if let expectedVersion, let mounted = bundleVersion(source), mounted != expectedVersion {
-            throw Failure(message: "安装包版本是 \(mounted)，与发布标记 \(expectedVersion) 不一致")
+            throw Failure(message: L("安装包版本是 %@，与发布标记 %@ 不一致", mounted, expectedVersion))
         }
 
         let staging = manager.temporaryDirectory
@@ -209,7 +209,7 @@ enum UpdateInstaller {
         defer { try? manager.removeItem(at: staging.deletingLastPathComponent()) }
         _ = try run("/usr/bin/ditto", [source.path, staging.path], timeout: 180)
         guard bundleVersion(staging) != nil else {
-            throw Failure(message: "复制后的应用无法识别")
+            throw Failure(message: L("复制后的应用无法识别"))
         }
 
         let backup = destination.appendingPathExtension("previous")
@@ -220,7 +220,7 @@ enum UpdateInstaller {
         } catch {
             // 写回原版本；能撤就撤，撤不掉就把错误抛给调用方去手动安装。
             try? manager.moveItem(at: backup, to: destination)
-            throw Failure(message: "写入 /Applications 失败，请手动拖拽安装")
+            throw Failure(message: L("写入 /Applications 失败，请手动拖拽安装"))
         }
         try? manager.removeItem(at: backup)
         // 清 quarantine 属性：DMG/ZIP 解压后 macOS 会标记，无签名 app 会被 Gatekeeper 拒绝启动。
@@ -253,7 +253,7 @@ enum UpdateInstaller {
             .appendingPathComponent("tokentool-install-\(UUID().uuidString)")
         FileManager.default.createFile(atPath: outputURL.path, contents: nil)
         guard let handle = try? FileHandle(forWritingTo: outputURL) else {
-            throw Failure(message: "无法收集 \(tool) 的输出")
+            throw Failure(message: L("无法收集 %@ 的输出", tool))
         }
         defer {
             try? handle.close()
@@ -266,19 +266,19 @@ enum UpdateInstaller {
         do {
             try process.run()
         } catch {
-            throw Failure(message: "\(tool) 启动失败")
+            throw Failure(message: L("%@ 启动失败", tool))
         }
         guard exited.wait(timeout: .now() + timeout) != .timedOut else {
             process.terminate()
             _ = exited.wait(timeout: .now() + 5)
-            throw Failure(message: "\(tool) 超时")
+            throw Failure(message: L("%@ 超时", tool))
         }
         let text = (try? Data(contentsOf: outputURL)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
         guard process.terminationStatus == 0 else {
             let detail = text.trimmingCharacters(in: .whitespacesAndNewlines)
             let tail = String(detail.suffix(160)).replacingOccurrences(of: "\n", with: " ")
             let suffix = tail.isEmpty ? "" : "：\(tail)"
-            throw Failure(message: "\(tool) 失败（\(process.terminationStatus)）\(suffix)")
+            throw Failure(message: L("%@ 失败（%@）%@", tool, process.terminationStatus, suffix))
         }
         return text
     }
@@ -365,13 +365,13 @@ final class UpdateChecker: ObservableObject {
     var primaryActionTitle: String {
         switch state {
         case .downloading:
-            return "下载中"
+            return L("下载中")
         case .installing:
-            return "安装中"
+            return L("安装中")
         case .ready:
-            return canAutoInstall ? "安装并重启" : "打开安装包"
+            return canAutoInstall ? L("安装并重启") : L("打开安装包")
         default:
-            return "下载更新"
+            return L("下载更新")
         }
     }
 
@@ -436,7 +436,7 @@ final class UpdateChecker: ObservableObject {
                 }
             } catch {
                 let message = Self.message(for: error)
-                Diagnostics.record("update", "检查更新失败：\(message)")
+                Diagnostics.record("update", L("检查更新失败：%@", message))
                 self.lastError = message
                 self.state = .failed(message)
             }
@@ -488,16 +488,16 @@ final class UpdateChecker: ObservableObject {
                     return nil
                 } catch {
                     return (error as? UpdateInstaller.Failure)?.message
-                        ?? "自动安装失败：\(error.localizedDescription)"
+                        ?? L("自动安装失败：%@", error.localizedDescription)
                 }
             }.value
             if let outcome {
-                Diagnostics.record("update", "自动安装失败：\(outcome)")
+                Diagnostics.record("update", L("自动安装失败：%@", outcome))
                 self.lastError = outcome
                 self.state = .ready(release, dmg, verified: true)
                 return
             }
-            Diagnostics.record("update", "已自动安装 \(expectedVersion)，正在重启")
+            Diagnostics.record("update", L("已自动安装 %@，正在重启", expectedVersion))
             // 直接 open 只会把「还在运行的自己」重新激活，随后 terminate 又把新版本带走了。
             // 交给一个脱离本进程树的 shell：轮询到旧进程退出，再拉起替换好的新包。
             self.relaunchAfterQuit(destination)
@@ -515,7 +515,7 @@ final class UpdateChecker: ObservableObject {
         do {
             try task.run()
         } catch {
-            Diagnostics.record("update", "重启助手启动失败，直接打开新包")
+            Diagnostics.record("update", L("重启助手启动失败，直接打开新包"))
             NSWorkspace.shared.open(app)
         }
     }
@@ -523,17 +523,17 @@ final class UpdateChecker: ObservableObject {
     /// 没有可信校验值就不默认打开：先讲清风险，用户确认后才挂载安装包。
     private func confirmAndOpen(_ url: URL) {
         let alert = NSAlert()
-        alert.messageText = "安装包未通过签名校验"
+        alert.messageText = L("安装包未通过签名校验")
         alert.informativeText = """
             这次没能拿到通过 Ed25519 签名校验的校验清单（SHA256SUMS + SHA256SUMS.sig），\
             无法确认 \(url.lastPathComponent) 与官方发布一致。
             可以先从 Release 页面自行核对，或确认网络环境后继续打开。
             """
         alert.alertStyle = .warning
-        alert.addButton(withTitle: "仍要打开")
-        alert.addButton(withTitle: "取消")
+        alert.addButton(withTitle: L("仍要打开"))
+        alert.addButton(withTitle: L("取消"))
         guard alert.runModal() == .alertFirstButtonReturn else {
-            Diagnostics.record("update", "用户取消了未校验的安装包")
+            Diagnostics.record("update", L("用户取消了未校验的安装包"))
             return
         }
         NSWorkspace.shared.open(url)
@@ -571,12 +571,12 @@ final class UpdateChecker: ObservableObject {
                 Diagnostics.record(
                     "update",
                     verified
-                        ? "已下载：签名清单验签通过且 SHA-256 一致：\(url.lastPathComponent)"
-                        : "已下载但没有可信校验值（缺验签通过的清单）：\(url.lastPathComponent)"
+                        ? L("已下载：签名清单验签通过且 SHA-256 一致：%@", url.lastPathComponent)
+                        : L("已下载但没有可信校验值（缺验签通过的清单）：%@", url.lastPathComponent)
                 )
                 self.state = .ready(release, destination, verified: verified)
             } catch {
-                Diagnostics.record("update", "下载更新失败：\(Self.message(for: error))")
+                Diagnostics.record("update", L("下载更新失败：%@", Self.message(for: error)))
                 self.lastError = Self.message(for: error)
                 self.state = .available(release)
             }
@@ -618,16 +618,16 @@ final class UpdateChecker: ObservableObject {
             return [:]
         }
         guard let manifest = await fetchAsset(manifestURL), !manifest.isEmpty else {
-            Diagnostics.record("update", "未取到 SHA256SUMS 清单")
+            Diagnostics.record("update", L("未取到 SHA256SUMS 清单"))
             return [:]
         }
         guard let signatureData = await fetchAsset(signatureURL),
               let signature = String(data: signatureData, encoding: .utf8) else {
-            Diagnostics.record("update", "更新清单缺少 SHA256SUMS.sig 签名，拒绝作为可信校验值")
+            Diagnostics.record("update", L("更新清单缺少 SHA256SUMS.sig 签名，拒绝作为可信校验值"))
             return [:]
         }
         guard UpdateSigning.verify(manifest: manifest, signatureBase64: signature) else {
-            Diagnostics.record("update", "更新清单 SHA256SUMS 签名校验失败，已忽略")
+            Diagnostics.record("update", L("更新清单 SHA256SUMS 签名校验失败，已忽略"))
             return [:]
         }
         let text = String(decoding: manifest, as: UTF8.self)
@@ -740,9 +740,9 @@ final class UpdateChecker: ObservableObject {
     private static func message(for error: Error) -> String {
         if let updateError = error as? UpdateError { return updateError.message }
         if (error as NSError).domain == NSURLErrorDomain {
-            return "无法访问 GitHub，请检查网络或代理"
+            return L("无法访问 GitHub，请检查网络或代理")
         }
-        return "更新请求失败"
+        return L("更新请求失败")
     }
 
     private struct GitHubRelease: Decodable {
