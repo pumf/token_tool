@@ -61,4 +61,10 @@ fi
 
 echo "打包完成：$OUT"
 cat SHA256SUMS
-[[ -f SHA256SUMS.sig ]] && echo "(SHA256SUMS.sig 已生成)"
+# sig 可选（无私钥时客户端退回手动确认）；这里不能写成 `cond && echo`，
+# 条件为假会让整条命令返回 1，在 set -e 下把打包判为失败。
+if [[ -f SHA256SUMS.sig ]]; then
+    echo "(SHA256SUMS.sig 已生成)"
+else
+    echo "(无 SHA256SUMS.sig：更新需用户手动确认安装)"
+fi
