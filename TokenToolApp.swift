@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         configureNotificationCategories(center)
+        // 旧版本留下的 qoder-login.json 可能还是 644，启动时统一收紧到 0600。
+        LocalData.tightenSensitivePermissions()
         let store = UsageStore()
         let updates = UpdateChecker()
         self.store = store

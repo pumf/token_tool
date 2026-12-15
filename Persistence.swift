@@ -149,6 +149,20 @@ enum LocalData {
     private static func providerID(forCollectorKey key: String) -> UsageProvider? {
         Providers.all.first { $0.collectorKey == key }?.id
     }
+
+    /// 收紧旧版本留下的敏感文件权限。`qoder-login.json` 可能带一次性授权 URL：
+    /// 新写入已是 0600，这里兜底把历史上按默认 umask（常见 644）落盘的同名文件收回来。
+    static func tightenSensitivePermissions(in directory: URL = LocalDataWriter.defaultDirectory) {
+        let manager = FileManager.default
+        for name in ["qoder-login.json"] {
+            let path = directory.appendingPathComponent(name).path
+            guard manager.fileExists(atPath: path) else { continue }
+            let current = (try? manager.attributesOfItem(atPath: path)[.posixPermissions] as? NSNumber)?.intValue
+            if current != 0o600 {
+                try? manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+            }
+        }
+    }
 }
 
 /// 本地数据写入器：编码、备份轮换与写盘都在一条串行后台队列上完成，

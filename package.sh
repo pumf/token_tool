@@ -4,6 +4,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
+PROJECT_DIR="$(pwd)"
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Info.plist)"
 OUT="build/dist"
@@ -43,9 +44,21 @@ package build/TokenTool-x86_64.app -x86_64
 package build/TokenTool.app ""
 
 cd "$OUT"
-rm -f SHA256SUMS
+rm -f SHA256SUMS SHA256SUMS.sig
 shasum -a 256 TokenTool-*.dmg TokenTool-*.zip > SHA256SUMS
 chmod 644 SHA256SUMS
 
+# 更新清单签名：私钥不入库，默认读 ~/.config/tokentool/update-ed25519.key，可用 TOKENTOOL_SIGN_KEY 覆盖。
+# 客户端（UpdateSigning）只认验签通过的 SHA256SUMS；没签名的包只能退回用户确认后手动打开。
+SIGN_KEY="${TOKENTOOL_SIGN_KEY:-$HOME/.config/tokentool/update-ed25519.key}"
+if [[ -f "$SIGN_KEY" ]]; then
+    # 已 cd 进 $OUT，这里用当前目录相对路径（$OUT 本身是相对路径，拼起来会指错）。
+    swift "$PROJECT_DIR/Tools/sign_update.swift" sign "$SIGN_KEY" SHA256SUMS SHA256SUMS.sig
+    echo "已生成 SHA256SUMS.sig"
+else
+    echo "警告：未找到更新签名私钥（$SIGN_KEY），未生成 SHA256SUMS.sig；新版客户端不会自动安装这个包" >&2
+fi
+
 echo "打包完成：$OUT"
 cat SHA256SUMS
+[[ -f SHA256SUMS.sig ]] && echo "(SHA256SUMS.sig 已生成)"

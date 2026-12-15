@@ -17,6 +17,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Write update signing key
+        env:
+          SIGN_KEY: ${{ secrets.TOKENTOOL_UPDATE_SIGN_KEY }}
+        run: |
+          if [[ -n "$SIGN_KEY" ]]; then
+            mkdir -p "$HOME/.config/tokentool"
+            printf '%s\n' "$SIGN_KEY" | tr -d '\r' > "$HOME/.config/tokentool/update-ed25519.key"
+            chmod 600 "$HOME/.config/tokentool/update-ed25519.key"
+          else
+            echo "::warning::缺少 TOKENTOOL_UPDATE_SIGN_KEY secret，将不生成 SHA256SUMS.sig"
+          fi
+
       - name: Build & package
         run: |
           bash build.sh
@@ -35,9 +47,11 @@ jobs:
             echo "| --- | --- |"
             awk '{ printf "| %s | `%s` |\n", $2, $1 }' build/dist/SHA256SUMS
           } > build/dist/notes.md
+          assets=(build/dist/*.dmg build/dist/*.zip build/dist/SHA256SUMS)
+          [[ -f build/dist/SHA256SUMS.sig ]] && assets+=(build/dist/SHA256SUMS.sig)
           gh release create "$GITHUB_REF_NAME" \
             --title "$GITHUB_REF_NAME" \
             --notes-file build/dist/notes.md \
-            build/dist/*.dmg build/dist/*.zip build/dist/SHA256SUMS \
+            "${assets[@]}" \
             || gh release upload "$GITHUB_REF_NAME" \
-                 build/dist/*.dmg build/dist/*.zip build/dist/SHA256SUMS --clobber
+                 "${assets[@]}" --clobber

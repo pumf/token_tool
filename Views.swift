@@ -3,14 +3,30 @@ import AppKit
 import UniformTypeIdentifiers
 
 enum Theme {
-    static let qoder = Color(red: 0.20, green: 0.49, blue: 0.98)
-    static let workbuddy = Color(red: 0.10, green: 0.68, blue: 0.42)
-    static let codex = Color(red: 0.55, green: 0.36, blue: 0.95)
-    static let claude = Color(red: 0.85, green: 0.47, blue: 0.34)
-    static let trae = Color(red: 0.00, green: 0.70, blue: 0.95)
-    static let warning = Color.orange
+    // 品牌色走动态色：浅色用原色调，深色下提亮并略降饱和，
+    // 保证 5% 微染与彩色小字在深灰面板上不发闷、对比度够看。
+    static let qoder = adaptive(light: (0.20, 0.49, 0.98), dark: (0.38, 0.62, 1.00))
+    static let workbuddy = adaptive(light: (0.10, 0.68, 0.42), dark: (0.24, 0.82, 0.56))
+    static let codex = adaptive(light: (0.55, 0.36, 0.95), dark: (0.70, 0.55, 1.00))
+    static let claude = adaptive(light: (0.85, 0.47, 0.34), dark: (0.96, 0.62, 0.50))
+    static let trae = adaptive(light: (0.00, 0.70, 0.95), dark: (0.30, 0.82, 1.00))
+
+    // 三种语义色色相互不重叠：危险红 / 临近耗尽橙 / 今日待领取靛蓝。
+    // 待领取原来复用 systemOrange，和低额度告警同一色相，扫视时分不出来。
+    static let warning = Color(nsColor: .systemOrange)
     static let danger = Color(nsColor: .systemRed)
-    static let claim = Color(nsColor: .systemOrange)
+    static let claim = Color(nsColor: .systemIndigo)
+
+    private static func adaptive(
+        light: (red: Double, green: Double, blue: Double),
+        dark: (red: Double, green: Double, blue: Double)
+    ) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let rgb = isDark ? dark : light
+            return NSColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
+        })
+    }
 }
 
 enum Token {
@@ -20,16 +36,18 @@ enum Token {
     static let spaceTight: CGFloat = 6
     static let spaceRow: CGFloat = 8
     static let spaceCard: CGFloat = 12
-    static let spaceSection: CGFloat = 12
+    /// 区块之间（标题 / 摘要 / 卡片组 / 周汇总 / 快捷栏 / 设置）比卡片内部更松一档，层级才立得住。
+    static let spaceSection: CGFloat = 16
+    static let spacePanel: CGFloat = 14
 
     static let panelWidth: CGFloat = 382
 
-    static let value = Font.system(size: 22, weight: .semibold)
+    static let value = Font.system(size: 24, weight: .semibold)
     static let title = Font.system(size: 13, weight: .semibold)
-    static let body = Font.system(size: 11, weight: .medium)
-    static let label = Font.system(size: 11, weight: .medium)
-    static let meta = Font.system(size: 10)
-    static let caption = Font.system(size: 10)
+    static let body = Font.system(size: 12, weight: .medium)
+    static let label = Font.system(size: 12, weight: .medium)
+    static let meta = Font.system(size: 11)
+    static let caption = Font.system(size: 11)
 
     /// 卡片底走「磨砂面板」而不是灰色蒙版：压在冷色波形上不会发灰，边界也更干净。
     static let cardFill = Color(nsColor: .controlBackgroundColor).opacity(0.72)
@@ -73,6 +91,12 @@ extension View {
                         .strokeBorder(Token.cardStroke.opacity(0.35), lineWidth: Token.hairline)
                 )
         )
+    }
+
+    /// 文字按钮的最小点击区域：11pt 文字只有字形那么大，撑到 28pt 高再点才不挑位置。
+    func hitTarget(minHeight: CGFloat = 28) -> some View {
+        frame(minHeight: minHeight)
+            .contentShape(Rectangle())
     }
 }
 
@@ -1002,6 +1026,9 @@ struct MenuContent: View {
     @State private var expandedGroups: Set<SettingsGroup> = [.alerts]
     /// 键盘排序的落点：Tab 选中哪张卡片，⌥↑ / ⌥↓ 就移动哪张。
     @FocusState private var focusedCard: UsageProvider?
+    /// 「复制诊断」按钮的两秒反馈：复制完短暂显示「已复制」。
+    @State private var copiedDiagnostics = false
+    @State private var copiedReset: Task<Void, Never>?
 
     init(store: UsageStore, updates: UpdateChecker, settingsExpanded: Bool = false) {
         self.store = store
@@ -1025,7 +1052,7 @@ struct MenuContent: View {
             aboutRow
             footer
         }
-        .padding(Token.spaceSection + 2)
+        .padding(Token.spacePanel)
         .frame(width: Token.panelWidth)
         .onAppear {
             store.refreshNotificationStatus()
@@ -1104,13 +1131,14 @@ struct MenuContent: View {
                     Text("设置")
                         .lineLimit(1)
                         .fixedSize()
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                     Image(systemName: settingsExpanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 10, weight: .semibold))
                 }
                 .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
+            .hitTarget(minHeight: 24)
             .help(settingsExpanded ? "收起设置" : "展开更多设置")
         }
         .font(Token.caption)
@@ -1255,6 +1283,7 @@ struct MenuContent: View {
                 .buttonStyle(.plain)
                 .font(Token.caption)
                 .foregroundStyle(Theme.claim)
+                .hitTarget(minHeight: 24)
             }
             .padding(.horizontal, Token.spaceTight + 2)
             .padding(.vertical, 5)
@@ -1281,6 +1310,7 @@ struct MenuContent: View {
                     .buttonStyle(.plain)
                     .font(Token.caption)
                     .foregroundStyle(attentionTint.opacity(0.9))
+                    .hitTarget(minHeight: 24)
                     .help("30 分钟内不再高亮菜单栏、也不再显示这条提示")
                 }
                 .padding(.horizontal, Token.spaceTight + 2)
@@ -1303,8 +1333,9 @@ struct MenuContent: View {
                             store.muteAttention()
                         }
                         .buttonStyle(.plain)
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(attentionTint.opacity(0.9))
+                        .hitTarget(minHeight: 24)
                         .help("30 分钟内不再高亮菜单栏、也不再显示这条提示")
                     }
                 }
@@ -2613,9 +2644,10 @@ struct MenuContent: View {
         @ViewBuilder label: () -> LabelView
     ) -> some View {
         label()
-            .font(.system(size: 10, weight: active ? .semibold : .regular))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
+            .font(.system(size: 11, weight: active ? .semibold : .regular))
+            .padding(.horizontal, 9)
+            .padding(.vertical, 4)
+            .frame(minHeight: 24)
             .fixedSize()
             .foregroundStyle(active ? Color(nsColor: .alternateSelectedControlTextColor) : Color.secondary)
             .background(
@@ -2627,6 +2659,7 @@ struct MenuContent: View {
                     lineWidth: Token.hairline
                 )
             )
+            .contentShape(Capsule())
     }
 
     /// 页脚那颗模式按钮：三档密度收进一个菜单，标签跟着当前档走。
@@ -2648,9 +2681,9 @@ struct MenuContent: View {
                 Image(systemName: "rectangle.compress.vertical")
                     .font(.system(size: 10, weight: .semibold))
                 Text(store.density.title)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 11, weight: .medium))
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .fixedSize()
             .foregroundStyle(store.density == .full ? Color.secondary : Color.primary)
@@ -2666,6 +2699,7 @@ struct MenuContent: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        .hitTarget(minHeight: 24)
         .help(store.density.help)
     }
 
@@ -2753,6 +2787,7 @@ struct MenuContent: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
+            .hitTarget(minHeight: 24)
             .help("打开项目源码")
             Text("·")
                 .foregroundStyle(.quaternary)
@@ -2765,6 +2800,7 @@ struct MenuContent: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
+            .hitTarget(minHeight: 24)
             .help("查看随应用附带的 MIT 许可证")
             if let lastCheckAt = updates.lastCheckAt {
                 Text("·")
@@ -2812,6 +2848,7 @@ struct MenuContent: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
+            .hitTarget(minHeight: 24)
             .help("上次检查 \(Format.ago(updates.lastCheckAt))；启动时自动检查，常驻期间每 12 小时一次，点击立即重新检查")
         case .failed(let message):
             Button("重试检查") {
@@ -2819,6 +2856,7 @@ struct MenuContent: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Theme.warning)
+            .hitTarget(minHeight: 24)
             .help(message)
         case .idle, .available:
             Button("检查更新") {
@@ -2826,6 +2864,7 @@ struct MenuContent: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
+            .hitTarget(minHeight: 24)
             .help("从 GitHub Releases 检查新版本（当前 v\(updates.currentVersion)）")
         }
     }
@@ -2856,6 +2895,7 @@ struct MenuContent: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+            .hitTarget()
             .help("按范围导出用量历史为 CSV")
             Button("诊断") {
                 Apps.revealDiagnostics()
@@ -2863,13 +2903,30 @@ struct MenuContent: View {
             .buttonStyle(.plain)
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
+            .hitTarget()
             .help("在 Finder 中显示本地诊断日志（已脱敏，不含凭据与账号信息）")
+            Button(copiedDiagnostics ? "已复制" : "复制诊断") {
+                Apps.copy(store.diagnosticsSummary())
+                copiedDiagnostics = true
+                copiedReset?.cancel()
+                copiedReset = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                    guard !Task.isCancelled else { return }
+                    copiedDiagnostics = false
+                }
+            }
+            .buttonStyle(.plain)
+            .font(.system(size: 11))
+            .foregroundStyle(copiedDiagnostics ? Theme.workbuddy : Color.secondary)
+            .hitTarget()
+            .help("复制脱敏诊断摘要（版本、各平台采集状态与最近日志），提问题时直接粘贴")
             Button("退出") {
                 NSApplication.shared.terminate(nil)
             }
             .buttonStyle(.plain)
             .font(.system(size: 11))
             .foregroundStyle(.secondary)
+            .hitTarget()
         }
     }
 }
@@ -3018,6 +3075,13 @@ enum Apps {
     static func openURL(_ string: String) {
         guard let url = URL(string: string) else { return }
         NSWorkspace.shared.open(url)
+    }
+
+    @discardableResult
+    static func copy(_ string: String) -> Bool {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        return pasteboard.setString(string, forType: .string)
     }
 
     static func revealDiagnostics() {

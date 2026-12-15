@@ -1507,6 +1507,44 @@ final class UsageStore: ObservableObject {
         }, days: days)
     }
 
+    /// 一键复制的脱敏诊断摘要：版本、系统、各通道状态与最近日志，提问题时直接粘贴。
+    func diagnosticsSummary() -> String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+        let build = info?["CFBundleVersion"] as? String ?? "0"
+        let system = "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
+        var providerLines: [String] = []
+        for descriptor in Providers.ordered {
+            let id = descriptor.id
+            if isProviderDisabled(id) {
+                providerLines.append("\(descriptor.displayName)：已停用")
+                continue
+            }
+            let state = states[id]
+            if let error = state?.error, !error.isEmpty {
+                providerLines.append("\(descriptor.displayName)：失败（\(error)）")
+            } else if let note = state?.inapplicable, !note.isEmpty {
+                providerLines.append("\(descriptor.displayName)：不适用（\(note)）")
+            } else if let result = state?.result {
+                var text = "\(descriptor.displayName)：正常"
+                if result.stale == true { text += "，数据过期" }
+                if let updated = result.updatedDate { text += "，数据时间 \(Format.time(updated))" }
+                if let collected = state?.lastCollectedAt { text += "，采集于 \(Format.time(collected))" }
+                providerLines.append(text)
+            } else {
+                providerLines.append("\(descriptor.displayName)：暂无数据")
+            }
+        }
+        providerLines.append("界面：\(density.title)，卡片顺序 \(cardOrder.map(\.displayName).joined(separator: " > "))")
+        return Diagnostics.summary(
+            appVersion: version,
+            build: build,
+            system: system,
+            providers: providerLines,
+            logTail: Diagnostics.logTail()
+        )
+    }
+
     private func evaluateAlerts(provider: UsageProvider, result: ProviderResult) {
         guard !notificationsDenied else { return }
         let input = usageInput(result)

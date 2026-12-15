@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 
 // Analytics 纯函数、供应商注册表、本地数据格式与 CSV 导出的回归测试。
@@ -1299,6 +1300,23 @@ struct AnalyticsSuite {
             expectEqual(decoded?.samples[.qoder]?.count, 25_000)
             print("  · 10 万样本历史：异步调用 \(Int(callElapsed * 1000)) ms，解码 \(Int(decodeElapsed * 1000)) ms")
         }
+        test("本地敏感文件权限收紧到 0600，缺失文件不报错") {
+            let dir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("tokentool-tests-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let login = dir.appendingPathComponent("qoder-login.json")
+            try? Data("{}".utf8).write(to: login)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: login.path)
+            LocalData.tightenSensitivePermissions(in: dir)
+            let perms = (try? FileManager.default.attributesOfItem(atPath: login.path)[.posixPermissions] as? NSNumber)?.intValue
+            expectEqual(perms, 0o600)
+            // 目录里没有敏感文件时静默跳过，不能抛错或崩溃。
+            let empty = dir.appendingPathComponent("empty")
+            try? FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+            LocalData.tightenSensitivePermissions(in: empty)
+            check(FileManager.default.fileExists(atPath: empty.path), "空目录被误删")
+        }
     }
 
     // MARK: CSV 导出
@@ -1523,8 +1541,61 @@ struct AnalyticsSuite {
             expectEqual(release.checksum(for: dmg.lowercased()), String(repeating: "a", count: 64))
             expectNil(release.checksum(for: "TokenTool-9.9.9.zip"))
         }
-        test("没有 SHA256SUMS 时从发布说明里捞校验值") {
-            expectEqual(release.checksum(for: arm64ZIP), String(repeating: "c", count: 64))
+        test("发布说明里的明文校验值不再被采信（未签名，谁都能改）") {
+            expectNil(release.checksum(for: arm64ZIP))
+        }
+        test("Ed25519：验签通过，篡改清单 / 换密钥 / 坏签名都被拒") {
+            let key = Curve25519.Signing.PrivateKey()
+            let pub = key.publicKey.rawRepresentation.base64EncodedString()
+            let manifest = Data("\(String(repeating: "a", count: 64))  TokenTool-9.9.9.dmg\n".utf8)
+            let signature = (try? key.signature(for: manifest))?.base64EncodedString() ?? ""
+            check(!signature.isEmpty, "测试签名生成失败")
+            check(
+                UpdateSigning.verify(manifest: manifest, signatureBase64: signature, publicKeyBase64: pub),
+                "合法签名没通过验签"
+            )
+            check(
+                UpdateSigning.verify(
+                    manifest: manifest,
+                    signatureBase64: signature + "\n",
+                    publicKeyBase64: pub
+                ),
+                "带尾换行的签名文件应被接受"
+            )
+            var tampered = manifest
+            tampered.append(Data("extra\n".utf8))
+            check(
+                !UpdateSigning.verify(manifest: tampered, signatureBase64: signature, publicKeyBase64: pub),
+                "清单被追加内容仍通过验签"
+            )
+            let other = Curve25519.Signing.PrivateKey()
+            check(
+                !UpdateSigning.verify(
+                    manifest: manifest,
+                    signatureBase64: signature,
+                    publicKeyBase64: other.publicKey.rawRepresentation.base64EncodedString()
+                ),
+                "换一把公钥仍通过验签"
+            )
+            check(
+                !UpdateSigning.verify(manifest: manifest, signatureBase64: "not-base64!!", publicKeyBase64: pub),
+                "坏签名 base64 仍通过验签"
+            )
+            check(
+                !UpdateSigning.verify(
+                    manifest: manifest,
+                    signatureBase64: Data([1, 2, 3]).base64EncodedString(),
+                    publicKeyBase64: pub
+                ),
+                "长度不对的签名仍通过验签"
+            )
+            // 内置发布公钥必须是合法的 32 字节 Ed25519 公钥（写错一个字符会让所有更新失去自动安装）。
+            let embedded = Data(base64Encoded: UpdateSigning.publicKeyBase64)
+            check(embedded?.count == 32, "内置更新公钥不是 32 字节")
+            check(
+                embedded.flatMap { try? Curve25519.Signing.PublicKey(rawRepresentation: $0) } != nil,
+                "内置更新公钥无法解析"
+            )
         }
         test("Release 页面的相对链接补全成 github.com，非 https 直接丢弃") {
             let html = """
@@ -1599,6 +1670,34 @@ struct AnalyticsSuite {
         }
         test("超长详情截断到 220 字以内") {
             check(Diagnostics.sanitize(String(repeating: "说", count: 400)).count <= 220, "详情没有截断")
+        }
+        test("诊断摘要带版本、通道状态与日志，且逐行脱敏") {
+            let summary = Diagnostics.summary(
+                appVersion: "1.8.14",
+                build: "38",
+                system: "macOS Version 15.2",
+                providers: [
+                    "Qoder：正常，数据时间 10:45",
+                    "Trae：失败（token: abcdef123456 已过期）",
+                ],
+                logTail: ["2026-12-15 10:45:54 hotkey ⌥⇧T 全局快捷键已注册"],
+                generatedAt: Date(timeIntervalSince1970: 0)
+            )
+            expectContains(summary, "1.8.14（build 38）")
+            expectContains(summary, "macOS Version 15.2")
+            expectContains(summary, "Qoder：正常，数据时间 10:45")
+            expectContains(summary, "hotkey ⌥⇧T 全局快捷键已注册")
+            check(!summary.contains("abcdef123456"), "摘要里残留了凭据原文")
+            check(summary.contains("<redacted>"), "摘要里的凭据没打码")
+            // 行数不被合并：每行一条，便于直接贴进 issue。
+            check(summary.components(separatedBy: "\n").count >= 8, "摘要被压成了少数几行")
+        }
+        test("诊断摘要允许没有通道与日志") {
+            let summary = Diagnostics.summary(
+                appVersion: "0.0.0", build: "0", system: "macOS", providers: [], logTail: []
+            )
+            expectContains(summary, "（无）")
+            expectContains(summary, "（暂无）")
         }
     }
 

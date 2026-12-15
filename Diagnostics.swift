@@ -97,4 +97,37 @@ enum Diagnostics {
         }
         return String(result.prefix(220)).replacingOccurrences(of: "\n", with: " ")
     }
+
+    /// 日志文件最后若干条有效行（写入时已脱敏）。
+    static func logTail(limit: Int = 20) -> [String] {
+        guard let data = try? Data(contentsOf: fileURL),
+              let text = String(data: data, encoding: .utf8) else { return [] }
+        let lines = text.components(separatedBy: .newlines).filter { !$0.isEmpty }
+        return Array(lines.suffix(limit))
+    }
+
+    /// 可一键复制的脱敏诊断摘要：版本、系统、采集通道状态与最近日志。
+    /// 每行单独过一遍脱敏规则，粘贴到 issue / 聊天里不会带出凭据或账号信息。
+    static func summary(
+        appVersion: String,
+        build: String,
+        system: String,
+        providers: [String],
+        logTail: [String],
+        generatedAt: Date = Date()
+    ) -> String {
+        var lines: [String] = [
+            "AI 余量（TokenTool）诊断摘要",
+            "版本：\(appVersion)（build \(build)）",
+            "系统：\(system)",
+            "时间：\(timestampFormatter.string(from: generatedAt))",
+            "",
+            "采集通道：",
+        ]
+        lines.append(contentsOf: providers.isEmpty ? ["- （无）"] : providers.map { "- \($0)" })
+        lines.append("")
+        lines.append("最近日志：")
+        lines.append(contentsOf: logTail.isEmpty ? ["（暂无）"] : logTail)
+        return lines.map(sanitize).joined(separator: "\n")
+    }
 }

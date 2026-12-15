@@ -86,16 +86,10 @@ struct UpdateRelease: Equatable, Sendable {
         return universal?.url
     }
 
+    /// 只认通过 Ed25519 验签的 SHA256SUMS 清单。发布说明里的纯文本校验值不签名、谁都能改，
+    /// 不再作为自动安装依据（没有可信清单时 verified 保持 false，只退回用户确认后手动打开）。
     func checksum(for assetName: String) -> String? {
-        if let direct = checksums[assetName.lowercased()] {
-            return direct
-        }
-        for line in notes.components(separatedBy: .newlines) where line.contains(assetName) {
-            if let range = line.range(of: #"[0-9a-fA-F]{64}"#, options: .regularExpression) {
-                return String(line[range]).lowercased()
-            }
-        }
-        return nil
+        checksums[assetName.lowercased()]
     }
 
     static func checksums(fromSHA256SUMS text: String) -> [String: String] {
@@ -503,12 +497,13 @@ final class UpdateChecker: ObservableObject {
         }
     }
 
-    /// 没有校验值就不默认打开：先讲清风险，用户确认后才挂载安装包。
+    /// 没有可信校验值就不默认打开：先讲清风险，用户确认后才挂载安装包。
     private func confirmAndOpen(_ url: URL) {
         let alert = NSAlert()
-        alert.messageText = "安装包缺少 SHA-256 校验值"
+        alert.messageText = "安装包未通过签名校验"
         alert.informativeText = """
-            这次没能从 Release 页面拿到 \(url.lastPathComponent) 的校验值，无法确认它和发布版本一致。
+            这次没能拿到通过 Ed25519 签名校验的校验清单（SHA256SUMS + SHA256SUMS.sig），\
+            无法确认 \(url.lastPathComponent) 与官方发布一致。
             可以先从 Release 页面自行核对，或确认网络环境后继续打开。
             """
         alert.alertStyle = .warning
@@ -553,8 +548,8 @@ final class UpdateChecker: ObservableObject {
                 Diagnostics.record(
                     "update",
                     verified
-                        ? "已下载并通过 SHA-256 校验：\(url.lastPathComponent)"
-                        : "已下载但没有校验值：\(url.lastPathComponent)"
+                        ? "已下载：签名清单验签通过且 SHA-256 一致：\(url.lastPathComponent)"
+                        : "已下载但没有可信校验值（缺验签通过的清单）：\(url.lastPathComponent)"
                 )
                 self.state = .ready(release, destination, verified: verified)
             } catch {
@@ -585,22 +580,44 @@ final class UpdateChecker: ObservableObject {
         )
     }
 
+    /// 下载 SHA256SUMS 与附带的 SHA256SUMS.sig，用内置公钥验签。
+    /// 只有验签通过才返回校验和；下载失败、缺签名、签名不匹配都返回空并写诊断日志，
+    /// 调用方据此不会自动安装，只退回用户确认后手动打开。
     private func fetchChecksums(tag: String) async -> [String: String] {
         let encodedTag = tag.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? tag
-        guard let url = URL(string: Self.repository + "/releases/download/\(encodedTag)/SHA256SUMS") else {
+        let base = Self.repository + "/releases/download/\(encodedTag)/"
+        guard let manifestURL = URL(string: base + "SHA256SUMS"),
+              let signatureURL = URL(string: base + "SHA256SUMS.sig") else {
             return [:]
         }
+        guard let manifest = await fetchAsset(manifestURL), !manifest.isEmpty else {
+            Diagnostics.record("update", "未取到 SHA256SUMS 清单")
+            return [:]
+        }
+        guard let signatureData = await fetchAsset(signatureURL),
+              let signature = String(data: signatureData, encoding: .utf8) else {
+            Diagnostics.record("update", "更新清单缺少 SHA256SUMS.sig 签名，拒绝作为可信校验值")
+            return [:]
+        }
+        guard UpdateSigning.verify(manifest: manifest, signatureBase64: signature) else {
+            Diagnostics.record("update", "更新清单 SHA256SUMS 签名校验失败，已忽略")
+            return [:]
+        }
+        let text = String(decoding: manifest, as: UTF8.self)
+        return UpdateRelease.checksums(fromSHA256SUMS: text)
+    }
+
+    private func fetchAsset(_ url: URL) async -> Data? {
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("TokenTool/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         guard let (data, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse,
-              http.statusCode == 200,
-              let text = String(data: data, encoding: .utf8) else {
-            return [:]
+              http.statusCode == 200 else {
+            return nil
         }
-        return UpdateRelease.checksums(fromSHA256SUMS: text)
+        return data
     }
 
     private func fetchLatestFromAPI() async throws -> UpdateRelease {
@@ -733,5 +750,30 @@ enum UpdateVerification {
         return SHA256.hash(data: data)
             .map { String(format: "%02x", $0) }
             .joined()
+    }
+}
+
+/// 更新清单（SHA256SUMS）的 Ed25519 验签。
+///
+/// 公钥随应用分发；对应私钥只在发布者手里（~/.config/tokentool/update-ed25519.key，由
+/// Tools/sign_update.swift 使用），不入库。能改 GitHub Release 资产的人拿不到私钥，
+/// 就算把安装包和 SHA256SUMS 一起换掉，也伪造不出能通过验签的 SHA256SUMS.sig。
+enum UpdateSigning {
+    /// 发布公钥（Ed25519 32 字节公钥的 base64）。换密钥需要同步发新版应用，旧应用只认旧公钥。
+    static let publicKeyBase64 = "BnzLwC/wMl/CJYUbvsCf5Q0o0R+IP8qS2zNhDu3GzNY="
+
+    static func verify(
+        manifest: Data,
+        signatureBase64: String,
+        publicKeyBase64: String = publicKeyBase64
+    ) -> Bool {
+        let trimmed = signatureBase64.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let keyData = Data(base64Encoded: publicKeyBase64),
+              let signature = Data(base64Encoded: trimmed),
+              signature.count == 64,
+              let key = try? Curve25519.Signing.PublicKey(rawRepresentation: keyData) else {
+            return false
+        }
+        return key.isValidSignature(signature, for: manifest)
     }
 }
