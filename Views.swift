@@ -1675,12 +1675,9 @@ struct MenuContent: View {
         .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
     }
 
-    /// 设置已迁到独立窗口：优先走 SwiftUI Settings 场景（macOS 13+），旧系统退回偏好设置选择器。
+    /// 设置已迁到独立窗口：发进程内通知，由 AppDelegate 持有的 SettingsWindowController 展示。
     private func openSettings() {
-        if !NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) {
-            NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
-        }
-        NSApp.activate(ignoringOtherApps: true)
+        NotificationCenter.default.post(name: .tokenToolOpenSettings, object: nil)
     }
 
     private var aboutRow: some View {

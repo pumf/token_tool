@@ -14,6 +14,7 @@ enum TokenToolCommand: Equatable {
     URL Scheme（open "tokentool://show" / "tokentool://refresh"）：
       tokentool://show      展开面板
       tokentool://refresh   立即刷新
+      tokentool://settings  打开设置窗口
     """
 
     static func parse(_ arguments: [String]) -> TokenToolCommand? {
@@ -113,6 +114,7 @@ enum StatusCLI {
 enum TokenToolURL: Equatable {
     case show
     case refresh
+    case settings
 
     static func parse(_ url: URL) -> TokenToolURL? {
         guard url.scheme?.lowercased() == "tokentool" else { return nil }
@@ -120,6 +122,7 @@ enum TokenToolURL: Equatable {
         switch host.lowercased() {
         case "show", "open", "panel": return .show
         case "refresh": return .refresh
+        case "settings", "preferences": return .settings
         default: return nil
         }
     }
@@ -128,4 +131,6 @@ enum TokenToolURL: Equatable {
 extension Notification.Name {
     static let tokenToolIntentRefresh = Notification.Name("com.local.tokentool.intent.refresh")
     static let tokenToolIntentShow = Notification.Name("com.local.tokentool.intent.show")
+    /// 进程内打开设置窗口（齿轮 / ⌘, / 右键菜单）。
+    static let tokenToolOpenSettings = Notification.Name("com.local.tokentool.openSettings")
 }

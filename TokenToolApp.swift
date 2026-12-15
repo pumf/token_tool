@@ -22,17 +22,16 @@ struct TokenToolApp: App {
     }
 
     var body: some Scene {
-        Settings {
-            SettingsRoot(store: appDelegate.store, updates: appDelegate.updates)
-        }
+        Settings { EmptyView() }
     }
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private(set) var store: UsageStore?
-    private(set) var updates: UpdateChecker?
+    private var store: UsageStore?
+    private var updates: UpdateChecker?
     private var menuBar: MenuBarController?
+    private var settingsWindow: SettingsWindowController?
     private var intentObservers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -47,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.store = store
         self.updates = updates
         self.menuBar = MenuBarController(store: store, updates: updates)
+        self.settingsWindow = SettingsWindowController(store: store, updates: updates)
         updates.startAutoChecks()
         observeExternalTriggers()
     }
@@ -64,6 +64,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { [weak self] _ in
             Task { @MainActor in self?.menuBar?.showPopoverFromExternal() }
         })
+        // 进程内打开设置窗口：齿轮按钮 / ⌘, / 菜单栏右键「设置…」。
+        intentObservers.append(NotificationCenter.default.addObserver(
+            forName: .tokenToolOpenSettings, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.settingsWindow?.show() }
+        })
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -73,6 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 menuBar?.showPopoverFromExternal()
             case .refresh:
                 store?.refreshAll()
+            case .settings:
+                settingsWindow?.show()
             case nil:
                 break
             }
@@ -252,6 +260,9 @@ final class MenuBarController: NSObject, NSPopoverDelegate, NSMenuDelegate {
         let panel = NSMenuItem(title: "展开面板", action: #selector(menuTogglePanel), keyEquivalent: "")
         panel.target = self
         menu.addItem(panel)
+        let settings = NSMenuItem(title: "设置…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
         let diagnostics = NSMenuItem(
             title: "打开诊断日志",
             action: #selector(menuRevealDiagnostics),
@@ -270,6 +281,10 @@ final class MenuBarController: NSObject, NSPopoverDelegate, NSMenuDelegate {
 
     @objc private func menuRefresh() {
         store.refreshAll()
+    }
+
+    @objc private func menuOpenSettings() {
+        NotificationCenter.default.post(name: .tokenToolOpenSettings, object: nil)
     }
 
     @objc private func menuTogglePanel() {

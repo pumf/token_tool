@@ -74,7 +74,7 @@ macOS 顶部菜单栏的 AI 额度监控工具，实时查看 **Qoder**、**Work
 - **不适用与失败分开**：Claude Code 走 API key 或中继计费时不再算错误，卡片显示一条中性的「按 API 计费，没有订阅额度窗口」说明，不告警、不进失败退避、不写历史。
 - **本地缓存**：启动时先展示上次数据，再异步更新；历史快照保留 90 天。
 - **开机启动**：面板一键开关，通过 LaunchAgent 实现，不产生 Dock 图标；开关状态读自 launchd 的实际注册结果，手动删掉 plist 或 `bootout` 之后面板不会继续显示「已开启」。
-- **命令行与外部入口**：`TokenTool --status` 直接输出本机缓存的 JSON 快照（含 schema、采集时间与各平台剩余量/窗口），不启动界面、不联网；`open "tokentool://show"` 展开面板、`open "tokentool://refresh"` 立即刷新；另提供 Shortcuts（App Intents）「刷新 AI 余量 / 打开 AI 余量面板」。
+- **命令行与外部入口**：`TokenTool --status` 直接输出本机缓存的 JSON 快照（含 schema、采集时间与各平台剩余量/窗口），不启动界面、不联网；`open "tokentool://show"` 展开面板、`open "tokentool://refresh"` 立即刷新、`open "tokentool://settings"` 打开设置窗口；另提供 Shortcuts（App Intents）「刷新 AI 余量 / 打开 AI 余量面板」。
 - **桌面小组件**：随应用附带 WidgetKit 扩展（小/中号），读取 `widget.json` 快照展示各平台剩余额度与低余量标记，5 分钟刷新一次；主应用每次刷新后同步写入快照。
 - **月度预算前瞻**：设置里填了月度预算后，额度制平台卡片会多一行「预计月末 X 额度 · 预算 B」，按本月已过天数的日均外推到月底，预计超出时转告警橙。
 - **独立设置窗口**：设置从 382pt 面板迁到独立窗口（⌘, 或齿轮/「设置」按钮打开），按「智能预警 / 界面 / 菜单栏 / 提醒 / 采集 / 关于」分组铺开，面板只留扫读内容与快捷栏。

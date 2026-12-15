@@ -484,15 +484,40 @@ struct SettingsView: View {
     }
 }
 
-struct SettingsRoot: View {
-    let store: UsageStore?
-    let updates: UpdateChecker?
+/// 独立设置窗口的 AppKit 控制器：不依赖 SwiftUI `Settings` 场景的 `showSettingsWindow:`
+/// 选择器（在 LSUIElement 菜单栏应用上不可靠，且闭包里可能捕获到尚未初始化的 store）。
+/// 由 AppDelegate 持有，点击齿轮 / ⌘, / 「设置…」菜单 / `tokentool://settings` 都走它。
+@MainActor
+final class SettingsWindowController: NSObject, NSWindowDelegate {
+    private let store: UsageStore
+    private let updates: UpdateChecker
+    private var window: NSWindow?
 
-    var body: some View {
-        if let store, let updates {
-            SettingsView(store: store, updates: updates)
-        } else {
-            EmptyView()
+    init(store: UsageStore, updates: UpdateChecker) {
+        self.store = store
+        self.updates = updates
+        super.init()
+    }
+
+    func show() {
+        if window == nil {
+            let hosting = NSHostingView(rootView: SettingsView(store: store, updates: updates))
+            let win = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 480, height: 600),
+                styleMask: [.titled, .closable, .miniaturizable],
+                backing: .buffered,
+                defer: false
+            )
+            win.title = "AI 余量设置"
+            win.contentView = hosting
+            win.isReleasedWhenClosed = false
+            win.center()
+            win.delegate = self
+            // 切换空间或隐藏应用时设置窗口跟着走，避免再点一次找不到窗口。
+            win.collectionBehavior = [.moveToActiveSpace]
+            window = win
         }
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 }

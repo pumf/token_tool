@@ -1380,6 +1380,8 @@ struct AnalyticsSuite {
             expectEqual(TokenToolURL.parse(URL(string: "tokentool://show")!), .show)
             expectEqual(TokenToolURL.parse(URL(string: "tokentool://refresh")!), .refresh)
             expectEqual(TokenToolURL.parse(URL(string: "tokentool://open")!), .show)
+            expectEqual(TokenToolURL.parse(URL(string: "tokentool://settings")!), .settings)
+            expectEqual(TokenToolURL.parse(URL(string: "tokentool://preferences")!), .settings)
             expectNil(TokenToolURL.parse(URL(string: "tokentool://quit")!))
             expectNil(TokenToolURL.parse(URL(string: "https://show")!))
             expectNil(TokenToolURL.parse(URL(string: "tokentool://")!))
