@@ -83,6 +83,16 @@ struct UsageInsight: Sendable {
     let isPercent: Bool
 }
 
+/// 月度预算前瞻结果（见 `UsageAnalytics.monthlyProjection`）。
+struct MonthlyProjection: Sendable, Equatable {
+    let monthToDate: Double
+    let projectedMonthEnd: Double
+    let budget: Int
+    let daysInMonth: Int
+    let dayOfMonth: Int
+    let overBudget: Bool
+}
+
 struct WeeklyUsage: Sendable {
     /// 本周至今的消耗（额度或百分点）；领取/重置带来的增加不计入，跨周那一对按时间比例拆分。
     let thisWeek: Double?
@@ -509,6 +519,34 @@ enum UsageAnalytics {
             if delta > 0 { consumed += delta }
         }
         return consumed
+    }
+
+    /// 月度预算前瞻：按今日为止的日均外推整月消耗，判断预计是否超出预算。
+    /// 口径与月度预算告警一致（只算净消耗，领取/重置不计），只对额度制平台有意义。
+    static func monthlyProjection(
+        provider: UsageProvider,
+        input: UsageInput,
+        samples: [UsageSample],
+        now: Date = Date(),
+        budget: Int
+    ) -> MonthlyProjection? {
+        guard budget > 0, provider.quotaKind == .credits else { return nil }
+        guard let monthToDate = monthConsumed(provider: provider, input: input, samples: samples, now: now) else {
+            return nil
+        }
+        let calendar = Calendar.current
+        guard let daysRange = calendar.range(of: .day, in: .month, for: now) else { return nil }
+        let daysInMonth = daysRange.count
+        let dayOfMonth = max(calendar.component(.day, from: now), 1)
+        let projected = monthToDate / Double(dayOfMonth) * Double(daysInMonth)
+        return MonthlyProjection(
+            monthToDate: monthToDate,
+            projectedMonthEnd: projected,
+            budget: budget,
+            daysInMonth: daysInMonth,
+            dayOfMonth: dayOfMonth,
+            overBudget: projected > Double(budget)
+        )
     }
 
     static func rampRates(

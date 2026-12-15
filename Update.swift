@@ -109,6 +109,22 @@ struct UpdateRelease: Equatable, Sendable {
     }
 }
 
+/// 更新检查的纯决策：何时值得拉签名清单、自动检查如何去重。
+enum UpdateCheckPolicy {
+    static let automaticCheckCooldown: TimeInterval = 30
+
+    /// 已是最新就不拉 SHA256SUMS/sig，只有候选版本比当前新才需要。
+    static func needsChecksums(candidate: String, current: String) -> Bool {
+        UpdateVersion.isNewer(candidate, than: current)
+    }
+
+    /// 冷却期内重复触发的自动检查直接跳过（启动检查与面板补查相撞时只打一次 GitHub）。
+    static func shouldSkipAutomaticCheck(lastAttemptAt: Date?, now: Date) -> Bool {
+        guard let lastAttemptAt else { return false }
+        return now.timeIntervalSince(lastAttemptAt) < automaticCheckCooldown
+    }
+}
+
 enum UpdateVersion {
     static func isNewer(_ candidate: String, than current: String) -> Bool {
         let lhs = components(candidate)
@@ -293,6 +309,8 @@ final class UpdateChecker: ObservableObject {
     private let session: URLSession
     private var autoCheckTimer: Timer?
     private var resultTask: Task<Void, Never>?
+    /// 上次发起检查的时刻：启动检查与面板 onAppear 的补查可能撞在一起，30 秒内只查一次。
+    private var lastAttemptAt: Date?
 
     init() {
         currentVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
@@ -397,6 +415,11 @@ final class UpdateChecker: ObservableObject {
 
     func check(userInitiated: Bool = false) {
         guard !isWorking else { return }
+        let now = Date()
+        if !userInitiated, UpdateCheckPolicy.shouldSkipAutomaticCheck(lastAttemptAt: lastAttemptAt, now: now) {
+            return
+        }
+        lastAttemptAt = now
         state = .checking
         lastError = nil
         Task { @MainActor [weak self] in
@@ -567,6 +590,10 @@ final class UpdateChecker: ObservableObject {
         } catch {
             release = try await fetchLatestFromWeb()
         }
+        // 已是最新就不必再拉签名清单：省掉两次 GitHub 请求，也不再为旧版本往诊断日志里写「缺签名」。
+        guard UpdateCheckPolicy.needsChecksums(candidate: release.version, current: currentVersion) else {
+            return release
+        }
         guard release.checksums.isEmpty else { return release }
         let checksums = await fetchChecksums(tag: release.tag)
         guard !checksums.isEmpty else { return release }
@@ -673,14 +700,13 @@ final class UpdateChecker: ObservableObject {
 
         let assets = (try? await fetchAssetsFromWeb(tag: tag))
             ?? UpdateRelease.conventionalAssets(version: version, tag: tag)
-        let checksums = await fetchChecksums(tag: tag)
+        // 校验清单统一由 fetchLatest 在确认有新版本后再拉，这里不再重复请求。
         return UpdateRelease(
             version: version,
             tag: tag,
             pageURL: pageURL,
             notes: "",
-            assets: assets,
-            checksums: checksums
+            assets: assets
         )
     }
 

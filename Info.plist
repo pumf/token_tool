@@ -16,6 +16,11 @@
 	<string>com.local.tokentool</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>zh_CN</string>
+		<string>en</string>
+	</array>
 	<key>CFBundleName</key>
 	<string>TokenTool</string>
 	<key>CFBundlePackageType</key>
@@ -28,6 +33,17 @@
 	<string>12.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.local.tokentool.url</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>tokentool</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>AI 余量 需要向本机 AI 客户端发送控制指令，用于额度采集与客户端重启。</string>
 	<key>NSHighResolutionCapable</key>

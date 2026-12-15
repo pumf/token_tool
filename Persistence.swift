@@ -19,6 +19,22 @@ struct HistorySnapshot: Sendable {
     var samples: [UsageProvider: [UsageSample]] = [:]
 }
 
+/// 给桌面小组件（WidgetKit）的轻量快照：只留展示需要的字段，写进 widget.json。
+/// 结构稳定、独立于 cache.json，小组件不需要理解 ProviderResult 的全部细节。
+struct WidgetSnapshot: Codable, Sendable, Equatable {
+    struct Item: Codable, Sendable, Equatable {
+        var id: String
+        var name: String
+        var value: String
+        var percentRemaining: Double?
+        var low: Bool
+        var updatedAt: Int?
+    }
+
+    var generatedAt: Int
+    var items: [Item]
+}
+
 private struct CacheEnvelope: Decodable {
     var version: Int?
     var providers: [String: ProviderResult]?
@@ -150,6 +166,18 @@ enum LocalData {
         Providers.all.first { $0.collectorKey == key }?.id
     }
 
+    /// 按时间戳合并磁盘历史与内存样本：同一时刻以内存（本次新采）为准，结果按时间升序去重。
+    /// 启动时后台解码历史期间若先完成了采集，两份样本靠它合并，不丢不重。
+    static func mergeSamples(disk: [UsageSample], memory: [UsageSample]) -> [UsageSample] {
+        guard !disk.isEmpty else { return memory }
+        guard !memory.isEmpty else { return disk }
+        var byTime: [Int: UsageSample] = [:]
+        byTime.reserveCapacity(disk.count + memory.count)
+        for sample in disk { byTime[sample.at] = sample }
+        for sample in memory { byTime[sample.at] = sample }
+        return byTime.values.sorted { $0.at < $1.at }
+    }
+
     /// 收紧旧版本留下的敏感文件权限。`qoder-login.json` 可能带一次性授权 URL：
     /// 新写入已是 0600，这里兜底把历史上按默认 umask（常见 644）落盘的同名文件收回来。
     static func tightenSensitivePermissions(in directory: URL = LocalDataWriter.defaultDirectory) {
@@ -179,6 +207,7 @@ final class LocalDataWriter {
     private let historyURL: URL
     private let historyBackupURL: URL
     private let cacheURL: URL
+    private let widgetURL: URL
 
     init(directory: URL? = nil) {
         let base = directory ?? Self.defaultDirectory
@@ -186,6 +215,7 @@ final class LocalDataWriter {
         self.historyURL = base.appendingPathComponent("history.json")
         self.historyBackupURL = base.appendingPathComponent("history.json.bak")
         self.cacheURL = base.appendingPathComponent("cache.json")
+        self.widgetURL = base.appendingPathComponent("widget.json")
     }
 
     /// 异步落盘历史：编码、备份轮换、原子写都在后台队列。
@@ -196,6 +226,22 @@ final class LocalDataWriter {
     /// 异步落盘缓存：体积小，但与历史共用串行队列，顺序可控。
     func writeCache(_ snapshot: CacheSnapshot) {
         queue.async { [self] in persistCache(snapshot) }
+    }
+
+    /// 写桌面小组件快照（widget.json）：与缓存同队列，小组件按需读取。
+    func writeWidget(_ snapshot: WidgetSnapshot) {
+        queue.async { [self] in
+            guard let data = try? JSONEncoder().encode(snapshot) else {
+                Diagnostics.record("widget", "小组件快照编码失败")
+                return
+            }
+            do {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try data.write(to: widgetURL, options: .atomic)
+            } catch {
+                Diagnostics.record("widget", "小组件快照写入失败：\(error.localizedDescription)")
+            }
+        }
     }
 
     /// 等待队列里已排队的写入全部完成（退出前调用，保证最后几分钟样本不丢）。

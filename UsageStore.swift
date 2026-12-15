@@ -17,6 +17,22 @@ enum TraeAutoFollowGate {
     }
 }
 
+/// 采集失败后的指数退避规则（纯函数，便于单测）：
+/// 第 n 次连续失败后等 base × 2^(n-1) 秒，封顶 15 分钟，避免卡死的通道每个周期都重开子进程。
+enum CollectorBackoff {
+    static let maximumInterval: TimeInterval = 900
+
+    static func delay(base: TimeInterval, failures: Int) -> TimeInterval {
+        let exponent = Double(min(max(failures, 1) - 1, 4))
+        return min(base * pow(2, exponent), maximumInterval)
+    }
+
+    static func canRetry(now: Date, retryAt: Date?) -> Bool {
+        guard let retryAt else { return true }
+        return now >= retryAt
+    }
+}
+
 /// 采集失败后的「怎么办」。错误原文来自 collector.py，这里把它归类成一句可执行建议 +
 /// 一个动作。纯函数，便于穷举每条文案分支——Qoder 未登录只给红字、用户不知道要授权，
 /// 就是以前缺了这一层。
@@ -212,6 +228,11 @@ final class UsageStore: ObservableObject {
         didSet { UserDefaults.standard.set(chartRange, forKey: "ui.chart.range") }
     }
 
+    /// 面板底层的流动波形背景；关掉省电，也作为「减少动态」偏好之外的显式开关。
+    @Published var waveBackdropEnabled: Bool {
+        didSet { UserDefaults.standard.set(waveBackdropEnabled, forKey: "ui.wave.enabled") }
+    }
+
     /// 彻底停用的供应商：不采集、不提醒、不告警、不进菜单栏，Trae 也不再自动跟随。
     /// 与「隐藏卡片」不同——隐藏只是面板不占高度，采集照旧；停用是真的不再碰这一家。
     @Published var disabledProviders: Set<UsageProvider> {
@@ -230,12 +251,12 @@ final class UsageStore: ObservableObject {
     /// 历史与缓存的编码/写盘都交给它的串行后台队列，主线程只交出快照。
     private let writer = LocalDataWriter()
 
-    private static var cacheURL: URL { LocalDataWriter.defaultDirectory.appendingPathComponent("cache.json") }
+    nonisolated private static var cacheURL: URL { LocalDataWriter.defaultDirectory.appendingPathComponent("cache.json") }
 
-    private static var historyURL: URL { LocalDataWriter.defaultDirectory.appendingPathComponent("history.json") }
+    nonisolated private static var historyURL: URL { LocalDataWriter.defaultDirectory.appendingPathComponent("history.json") }
 
     /// 每次写入前轮换出来的上一份历史，主文件损坏时用它回退。
-    private static var historyBackupURL: URL {
+    nonisolated private static var historyBackupURL: URL {
         LocalDataWriter.defaultDirectory.appendingPathComponent("history.json.bak")
     }
 
@@ -322,6 +343,7 @@ final class UsageStore: ObservableObject {
         chartRange = UsageAnalytics.normalizedChartRange(
             UserDefaults.standard.integer(forKey: "ui.chart.range")
         )
+        waveBackdropEnabled = UserDefaults.standard.object(forKey: "ui.wave.enabled") as? Bool ?? true
         disabledProviders = Providers.disabled(
             stored: UserDefaults.standard.stringArray(forKey: "ui.provider.disabled") ?? []
         )
@@ -335,8 +357,8 @@ final class UsageStore: ObservableObject {
         }
         Self.runMigrationsIfNeeded()
         loadCache()
-        loadHistory()
-        seedHistoryFromCache()
+        // 历史解码量随天数增长（10 万样本 ~170ms），挪到后台；解码完成后再回填并补种缓存样本。
+        startHistoryLoad()
         recomputeAttention(now: Date())
         guard refreshOnStart else { return }
         refreshReminders()
@@ -778,14 +800,13 @@ final class UsageStore: ObservableObject {
     private var collectorRetryAt: [UsageProvider: Date] = [:]
 
     private func canCollect(_ provider: UsageProvider) -> Bool {
-        guard let at = collectorRetryAt[provider] else { return true }
-        return Date() >= at
+        CollectorBackoff.canRetry(now: Date(), retryAt: collectorRetryAt[provider])
     }
 
     private func registerFailure(_ target: CollectionTarget, message: String) {
         let failures = (collectorFailures[target.provider] ?? 0) + 1
         collectorFailures[target.provider] = failures
-        let interval = min(target.baseInterval * pow(2, Double(min(failures - 1, 4))), 900)
+        let interval = CollectorBackoff.delay(base: target.baseInterval, failures: failures)
         collectorRetryAt[target.provider] = Date().addingTimeInterval(interval)
         Diagnostics.record(
             "collector",
@@ -1399,40 +1420,59 @@ final class UsageStore: ObservableObject {
         states[provider]?.history = samples
     }
 
-    private func loadHistory() {
+    private struct HistoryDiskLoad: Sendable {
+        var snapshot: HistorySnapshot?
+        var logs: [String] = []
+    }
+
+    /// 后台解码历史文件（含损坏回退），返回结果与要写进诊断日志的说明。
+    /// 不碰 states：所有状态更新留到主线程，避免与首次采集竞争。
+    nonisolated private static func readHistoryFromDisk() -> HistoryDiskLoad {
         let manager = FileManager.default
-        guard manager.fileExists(atPath: Self.historyURL.path) else { return }
-        if let file = Self.decodeHistory(at: Self.historyURL) {
-            applyHistory(file)
-            return
-        }
+        guard manager.fileExists(atPath: historyURL.path) else { return HistoryDiskLoad() }
+        if let file = decodeHistory(at: historyURL) { return HistoryDiskLoad(snapshot: file) }
         // 主文件读不出：先确认备份能不能救，再把坏文件改名留证。
-        let fallback = Self.decodeHistory(at: Self.historyBackupURL)
-        moveMainHistoryAside()
+        let fallback = decodeHistory(at: historyBackupURL)
+        moveMainHistoryAsideOnDisk()
         if let file = fallback {
-            Diagnostics.record("history", "history.json 无法解析，已回退到上一份备份")
-            applyHistory(file)
-            return
+            return HistoryDiskLoad(snapshot: file, logs: ["history.json 无法解析，已回退到上一份备份"])
         }
         // 备份也读不出：坏文件已经改名保留，重新开始积累不会覆盖唯一证据。
-        try? manager.removeItem(at: Self.historyBackupURL)
-        Diagnostics.record("history", "历史文件与备份均无法解析，已改名保留后重新开始积累")
+        try? manager.removeItem(at: historyBackupURL)
+        return HistoryDiskLoad(snapshot: nil, logs: ["历史文件与备份均无法解析，已改名保留后重新开始积累"])
     }
 
-    private func applyHistory(_ snapshot: HistorySnapshot) {
-        let now = Date()
-        for provider in UsageProvider.allCases {
-            states[provider]?.history = UsageAnalytics.prune(snapshot.samples[provider] ?? [], now: now)
+    private func startHistoryLoad() {
+        Task.detached(priority: .utility) { [weak self] in
+            let loaded = Self.readHistoryFromDisk()
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                for line in loaded.logs { Diagnostics.record("history", line) }
+                if let snapshot = loaded.snapshot { self.mergeLoadedHistory(snapshot) }
+                self.seedHistoryFromCache()
+                self.recomputeAttention(now: Date())
+            }
         }
     }
 
-    private static func decodeHistory(at url: URL) -> HistorySnapshot? {
+    /// 把磁盘历史与内存里已有样本按时间合并：解码期间若先完成了采集，采样不丢也不重复。
+    private func mergeLoadedHistory(_ snapshot: HistorySnapshot) {
+        let now = Date()
+        for provider in UsageProvider.allCases {
+            let disk = snapshot.samples[provider] ?? []
+            let memory = states[provider]?.history ?? []
+            let merged = memory.isEmpty ? disk : LocalData.mergeSamples(disk: disk, memory: memory)
+            states[provider]?.history = UsageAnalytics.prune(merged, now: now)
+        }
+    }
+
+    nonisolated private static func decodeHistory(at url: URL) -> HistorySnapshot? {
         guard let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
         return LocalData.decodeHistory(data)
     }
 
-    /// 把读不出的主文件改名留证；备份是否删除由调用方决定。
-    private func moveMainHistoryAside() {
+    /// 把读不出的主文件改名留证；备份是否删除由调用方决定。后台线程也会调，保持纯静态。
+    nonisolated private static func moveMainHistoryAsideOnDisk() {
         let manager = FileManager.default
         let stamp = Int(Date().timeIntervalSince1970)
         let kept = Self.historyURL.deletingPathExtension()
@@ -1505,6 +1545,18 @@ final class UsageStore: ObservableObject {
         UsageExport.save(Providers.all.reduce(into: [:]) { partial, descriptor in
             partial[descriptor.id] = history(for: descriptor.id).filter { $0.at >= cutoff }
         }, days: days)
+    }
+
+    /// 当前额度制平台的月度预算前瞻（预算为 0 时返回 nil）。
+    func monthlyProjection(for provider: UsageProvider) -> MonthlyProjection? {
+        guard let result = result(for: provider), result.ok == true else { return nil }
+        return UsageAnalytics.monthlyProjection(
+            provider: provider,
+            input: usageInput(result),
+            samples: history(for: provider),
+            now: Date(),
+            budget: monthlyBudget
+        )
     }
 
     /// 一键复制的脱敏诊断摘要：版本、系统、各通道状态与最近日志，提问题时直接粘贴。
@@ -1784,6 +1836,36 @@ final class UsageStore: ObservableObject {
             }
         }
         writer.writeCache(snapshot)
+        writer.writeWidget(widgetSnapshot(now: Date()))
+    }
+
+    /// 给桌面小组件的轻量快照：只列采到正常数据的平台，按卡片顺序；低余量阈值跟随设置。
+    func widgetSnapshot(now: Date = Date()) -> WidgetSnapshot {
+        var items: [WidgetSnapshot.Item] = []
+        for descriptor in Providers.ordered {
+            let id = descriptor.id
+            guard !isProviderDisabled(id),
+                  !hiddenCards.contains(id),
+                  let result = states[id]?.result, result.ok == true else { continue }
+            let percent = UsageAnalytics.currentPercent(provider: id, input: usageInput(result))
+            let value: String
+            switch descriptor.quotaKind {
+            case .credits:
+                value = Format.credits(result.remaining)
+            case .percentWindow:
+                value = Format.percent(result.primaryWindow?.remainingPercent)
+            }
+            let low = alertLowBalance && (percent ?? 100) <= Double(lowBalanceThreshold)
+            items.append(WidgetSnapshot.Item(
+                id: id.rawValue,
+                name: descriptor.displayName,
+                value: value,
+                percentRemaining: percent,
+                low: low,
+                updatedAt: result.updatedAt ?? states[id]?.lastCollectedAt.map { Int($0.timeIntervalSince1970) }
+            ))
+        }
+        return WidgetSnapshot(generatedAt: Int(now.timeIntervalSince1970), items: items)
     }
 }
 

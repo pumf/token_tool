@@ -165,6 +165,7 @@ struct AnalyticsSuite {
         runErrorAdvice()
         runCardOrder()
         runPersistence()
+        runCLI()
         runExport()
         runMenuBar()
         runUpdate()
@@ -529,6 +530,34 @@ struct AnalyticsSuite {
                 creditSample(at: monthOffset(1.0 / 24), remaining: 950),
             ]
             expectClose(consumed(samples, remaining: 950), 50)
+        }
+        test("月度预算前瞻：按截至今日的日均外推整月，并与预算比较") {
+            let samples = [
+                creditSample(at: monthOffset(0), remaining: 1000),
+                creditSample(at: monthOffset(2.0 / 24), remaining: 900),
+            ]
+            let calendar = Calendar.current
+            let day = max(calendar.component(.day, from: noon), 1)
+            let daysInMonth = calendar.range(of: .day, in: .month, for: noon)?.count ?? 30
+            let input = creditInput(remaining: 900, total: 2600)
+            let over = UsageAnalytics.monthlyProjection(
+                provider: .qoder, input: input, samples: samples, now: noon, budget: 50
+            )
+            expectClose(over?.monthToDate, 100)
+            expectClose(over?.projectedMonthEnd, 100.0 / Double(day) * Double(daysInMonth))
+            expectEqual(over?.overBudget, true)
+            expectEqual(over?.dayOfMonth, day)
+            expectEqual(over?.daysInMonth, daysInMonth)
+            let within = UsageAnalytics.monthlyProjection(
+                provider: .qoder, input: input, samples: samples, now: noon, budget: 100_000
+            )
+            expectEqual(within?.overBudget, false)
+            expectNil(UsageAnalytics.monthlyProjection(
+                provider: .qoder, input: input, samples: samples, now: noon, budget: 0
+            ))
+            expectNil(UsageAnalytics.monthlyProjection(
+                provider: .codex, input: input, samples: samples, now: noon, budget: 500
+            ))
         }
     }
 
@@ -1300,6 +1329,22 @@ struct AnalyticsSuite {
             expectEqual(decoded?.samples[.qoder]?.count, 25_000)
             print("  · 10 万样本历史：异步调用 \(Int(callElapsed * 1000)) ms，解码 \(Int(decodeElapsed * 1000)) ms")
         }
+        test("LocalData.mergeSamples：按时间合并、去重、同一时刻内存优先") {
+            let disk = [
+                UsageSample(at: 100, remaining: 50, total: 100, remainingPercent: 50, windows: nil),
+                UsageSample(at: 300, remaining: 20, total: 100, remainingPercent: 20, windows: nil),
+            ]
+            let memory = [
+                UsageSample(at: 200, remaining: 35, total: 100, remainingPercent: 35, windows: nil),
+                UsageSample(at: 300, remaining: 18, total: 100, remainingPercent: 18, windows: nil),
+            ]
+            let merged = LocalData.mergeSamples(disk: disk, memory: memory)
+            expectEqual(merged.map(\.at), [100, 200, 300])
+            expectEqual(merged.last?.remaining, 18)
+            expectEqual(LocalData.mergeSamples(disk: disk, memory: []).count, 2)
+            expectEqual(LocalData.mergeSamples(disk: [], memory: memory).count, 2)
+            expectEqual(LocalData.mergeSamples(disk: [], memory: []).count, 0)
+        }
         test("本地敏感文件权限收紧到 0600，缺失文件不报错") {
             let dir = FileManager.default.temporaryDirectory
                 .appendingPathComponent("tokentool-tests-\(UUID().uuidString)", isDirectory: true)
@@ -1316,6 +1361,50 @@ struct AnalyticsSuite {
             try? FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
             LocalData.tightenSensitivePermissions(in: empty)
             check(FileManager.default.fileExists(atPath: empty.path), "空目录被误删")
+        }
+    }
+
+    // MARK: CLI / URL Scheme
+
+    static func runCLI() {
+        test("命令行参数只认 --status / --help，普通启动不受影响") {
+            expectEqual(TokenToolCommand.parse(["/Applications/TokenTool.app/Contents/MacOS/TokenTool"]), nil)
+            expectEqual(TokenToolCommand.parse(["TokenTool", "--status"]), .status)
+            expectEqual(TokenToolCommand.parse(["TokenTool", "--help"]), .help)
+            expectEqual(TokenToolCommand.parse(["TokenTool", "-h"]), .help)
+            expectEqual(TokenToolCommand.parse(["TokenTool", "--unknown"]), nil)
+            expectContains(TokenToolCommand.usage, "--status")
+            expectContains(TokenToolCommand.usage, "tokentool://refresh")
+        }
+        test("URL Scheme 解析 show / refresh，其它一律拒绝") {
+            expectEqual(TokenToolURL.parse(URL(string: "tokentool://show")!), .show)
+            expectEqual(TokenToolURL.parse(URL(string: "tokentool://refresh")!), .refresh)
+            expectEqual(TokenToolURL.parse(URL(string: "tokentool://open")!), .show)
+            expectNil(TokenToolURL.parse(URL(string: "tokentool://quit")!))
+            expectNil(TokenToolURL.parse(URL(string: "https://show")!))
+            expectNil(TokenToolURL.parse(URL(string: "tokentool://")!))
+        }
+        test("--status JSON 含 schema、生成时间与各平台最新快照") {
+            let cache = LocalData.decodeCache(data(
+                #"{"version":2,"providers":{"qoder":{"ok":true,"remaining":1770,"total":2600,"remainingPercent":68.1,"updatedAt":1700},"codex":{"ok":true,"windows":[{"id":"w1","windowMinutes":300,"remainingPercent":58,"usedPercent":42,"resetsAt":1900}]}},"lastAt":{"qoder":1710}}"#
+            ))!
+            let text = StatusCLI.json(cache: cache, generatedAt: Date(timeIntervalSince1970: 1800))
+            guard let payload = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+                check(false, "输出不是合法 JSON：\(text)")
+                return
+            }
+            expectEqual(payload["schema"] as? Int, StatusCLI.schemaVersion)
+            expectEqual(payload["generatedAt"] as? Int, 1800)
+            let providers = payload["providers"] as? [String: [String: Any]] ?? [:]
+            // 注册表里每家都要出现（没缓存的给空对象），脚本不用猜键是否存在。
+            expectEqual(providers.count, Providers.all.count)
+            expectEqual(providers["qoder"]?["remaining"] as? Double, 1770)
+            expectEqual(providers["qoder"]?["collectedAt"] as? Int, 1710)
+            let windows = providers["codex"]?["windows"] as? [[String: Any]]
+            expectEqual(windows?.first?["minutes"] as? Int, 300)
+            expectEqual(windows?.first?["remainingPercent"] as? Double, 58)
+            expectEqual(windows?.first?["resetsAt"] as? Int, 1900)
+            check(providers["trae"] != nil, "没有缓存的平台也应输出占位键")
         }
     }
 
@@ -1667,6 +1756,34 @@ struct AnalyticsSuite {
             expectEqual(Diagnostics.sanitize(hotKey), hotKey)
             let http = "GitHub 返回 HTTP 403"
             expectEqual(Diagnostics.sanitize(http), http)
+        }
+        test("采集退避：指数增长并封顶 15 分钟，首次失败用基准间隔") {
+            expectEqual(CollectorBackoff.delay(base: 60, failures: 1), 60)
+            expectEqual(CollectorBackoff.delay(base: 60, failures: 2), 120)
+            expectEqual(CollectorBackoff.delay(base: 60, failures: 3), 240)
+            expectEqual(CollectorBackoff.delay(base: 60, failures: 4), 480)
+            expectEqual(CollectorBackoff.delay(base: 60, failures: 5), 900)
+            expectEqual(CollectorBackoff.delay(base: 60, failures: 9), 900)
+            expectEqual(CollectorBackoff.delay(base: 60, failures: 0), 60)
+            let now = Date(timeIntervalSince1970: 1000)
+            check(CollectorBackoff.canRetry(now: now, retryAt: nil), "没有退避记录时应放行")
+            check(CollectorBackoff.canRetry(now: now, retryAt: now.addingTimeInterval(-1)), "到期应放行")
+            check(!CollectorBackoff.canRetry(now: now, retryAt: now.addingTimeInterval(1)), "未到期不该放行")
+        }
+        test("更新检查：仅发现新版本才拉签名清单，自动检查 30 秒冷却") {
+            check(UpdateCheckPolicy.needsChecksums(candidate: "9.9.9", current: "1.8.14"), "新版本应拉清单")
+            check(!UpdateCheckPolicy.needsChecksums(candidate: "1.8.14", current: "1.8.14"), "已是最新不该拉清单")
+            check(!UpdateCheckPolicy.needsChecksums(candidate: "1.8.13", current: "1.8.14"), "旧版本不该拉清单")
+            let now = Date(timeIntervalSince1970: 10_000)
+            check(!UpdateCheckPolicy.shouldSkipAutomaticCheck(lastAttemptAt: nil, now: now), "首次检查不该跳过")
+            check(
+                UpdateCheckPolicy.shouldSkipAutomaticCheck(lastAttemptAt: now.addingTimeInterval(-5), now: now),
+                "冷却期内重复触发应跳过"
+            )
+            check(
+                !UpdateCheckPolicy.shouldSkipAutomaticCheck(lastAttemptAt: now.addingTimeInterval(-31), now: now),
+                "冷却期外应允许检查"
+            )
         }
         test("超长详情截断到 220 字以内") {
             check(Diagnostics.sanitize(String(repeating: "说", count: 400)).count <= 220, "详情没有截断")

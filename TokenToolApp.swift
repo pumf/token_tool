@@ -7,16 +7,33 @@ import Combine
 struct TokenToolApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    init() {
+        // 命令行入口：--status / --help 只读本机缓存并立刻退出，不启动菜单栏界面。
+        if let command = TokenToolCommand.parse(CommandLine.arguments) {
+            switch command {
+            case .status:
+                FileHandle.standardOutput.write(Data(StatusCLI.render().utf8))
+                exit(0)
+            case .help:
+                print(TokenToolCommand.usage)
+                exit(0)
+            }
+        }
+    }
+
     var body: some Scene {
-        Settings { EmptyView() }
+        Settings {
+            SettingsRoot(store: appDelegate.store, updates: appDelegate.updates)
+        }
     }
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var store: UsageStore?
-    private var updates: UpdateChecker?
+    private(set) var store: UsageStore?
+    private(set) var updates: UpdateChecker?
     private var menuBar: MenuBarController?
+    private var intentObservers: [NSObjectProtocol] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -31,6 +48,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.updates = updates
         self.menuBar = MenuBarController(store: store, updates: updates)
         updates.startAutoChecks()
+        observeExternalTriggers()
+    }
+
+    /// 外部入口：URL Scheme（`open "tokentool://show"`）与快捷指令 Intent 发来的分布式通知。
+    private func observeExternalTriggers() {
+        let center = DistributedNotificationCenter.default()
+        intentObservers.append(center.addObserver(
+            forName: .tokenToolIntentRefresh, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.store?.refreshAll() }
+        })
+        intentObservers.append(center.addObserver(
+            forName: .tokenToolIntentShow, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.menuBar?.showPopoverFromExternal() }
+        })
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            switch TokenToolURL.parse(url) {
+            case .show:
+                menuBar?.showPopoverFromExternal()
+            case .refresh:
+                store?.refreshAll()
+            case nil:
+                break
+            }
+        }
     }
 
     private func configureNotificationCategories(_ center: UNUserNotificationCenter) {
@@ -308,6 +354,16 @@ final class MenuBarController: NSObject, NSPopoverDelegate, NSMenuDelegate {
     /// 热键展开时应用可能不在前台；激活逻辑已统一进 togglePopover，这里只做转发。
     private func togglePopoverFromHotKey() {
         togglePopover(nil)
+    }
+
+    /// 外部入口（URL Scheme / Shortcuts Intent）展开面板；已展开时只激活自身。
+    func showPopoverFromExternal() {
+        if popover.isShown {
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        lastCloseAt = .distantPast
+        openPopover()
     }
 
     private func syncHotKey() {

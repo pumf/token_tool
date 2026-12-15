@@ -21,6 +21,8 @@ jobs:
         run: swift --version
       - name: Analytics 回归测试
         run: ./test.sh
+      - name: SwiftPM 测试
+        run: swift test
 
   package:
     name: 三架构打包
@@ -28,6 +30,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: SwiftPM 构建
+        run: swift build
       - name: 构建
         run: ./build.sh
       - name: 打包六个安装包
