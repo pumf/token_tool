@@ -22,10 +22,7 @@ struct MenuContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Token.spaceSection) {
             header
-            cardReorderShortcuts
             attentionStrip
-            // 读一次触发订阅：语言切换后 body 重算，全部 L() 文案刷新。
-            Color.clear.frame(height: 0).id(localization.language)
             updateBanner
             providerCards
             weeklySummary
@@ -36,6 +33,14 @@ struct MenuContent: View {
         }
         .padding(Token.spacePanel)
         .frame(width: Token.panelWidth)
+        .background {
+            // 两个零高度的逻辑视图放到背景层：它们在主 VStack 里会各贡献前后 16pt spacing，
+            // 标题和卡片之间因此空出一大截（极简模式下副标题不显示时更明显）。
+            // 快捷键挂点与语言订阅都只依赖存在于视图树，不依赖参与布局。
+            cardReorderShortcuts
+            // 读一次触发订阅：语言切换后 body 重算，全部 L() 文案刷新。
+            Color.clear.frame(width: 0, height: 0).id(localization.language)
+        }
         .onAppear {
             store.refreshNotificationStatus()
             updates.checkIfNeeded()
