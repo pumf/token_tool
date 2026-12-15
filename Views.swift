@@ -7,8 +7,9 @@ struct MenuContent: View {
     @ObservedObject var updates: UpdateChecker
     /// 语言切换时 body 重算，所有 L() 文案随之更新。
     @ObservedObject var localization = Localization.shared
-    /// 键盘排序的落点：Tab 选中哪张卡片，⌥↑ / ⌥↓ 就移动哪张。
-    @FocusState private var focusedCard: UsageProvider?
+    /// 键盘排序的落点：⌥↑ / ⌥↓ 移动哪张卡片。默认无选中，面板打开时不再自动落焦到首卡产生系统蓝框；
+    /// 只在按下排序键后点亮自定义淡描边，既保留排序功能又不让面板看起来「误选中」。
+    @State private var selectedCard: UsageProvider?
     /// 「复制诊断」按钮的两秒反馈：复制完短暂显示「已复制」。
     @State private var copiedDiagnostics = false
     @State private var copiedReset: Task<Void, Never>?
@@ -89,7 +90,7 @@ struct MenuContent: View {
     }
 
     private var quickBar: some View {
-        HStack(spacing: Token.spaceTight) {
+        HStack(spacing: Token.spaceRow) {
             Image(systemName: "clock")
                 .font(.system(size: 10, weight: .semibold))
             // 四组节奏逐项 fixedSize 会把这一行顶到 382 之外，整块面板居中溢出、左右各被切掉一截；
@@ -98,40 +99,59 @@ struct MenuContent: View {
                     .joined(separator: " · "))
                 .lineLimit(1)
                 .truncationMode(.middle)
-            Spacer(minLength: Token.spaceTight)
-            settingChip(
-                L("预警 %@%", store.lowBalanceThreshold),
-                isOn: $store.alertLowBalance,
-                iconOn: "exclamationmark.triangle.fill",
-                iconOff: "exclamationmark.triangle",
-                help: L("任一平台剩余低于 %@% 时提醒", store.lowBalanceThreshold)
-            )
-            densityMenu
-            Button {
-                openSettings()
-            } label: {
-                HStack(spacing: 3) {
-                    Text(L("设置"))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .font(.system(size: 11, weight: .medium))
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                .foregroundStyle(.secondary)
+            Spacer(minLength: Token.spaceRow)
+            // 右侧三件套统一 spacing 与胶囊外壳：预警 / 密度 / 设置不再黏成一团。
+            HStack(spacing: Token.spaceRow) {
+                settingChip(
+                    L("预警 %@%", store.lowBalanceThreshold),
+                    isOn: $store.alertLowBalance,
+                    iconOn: "exclamationmark.triangle.fill",
+                    iconOff: "exclamationmark.triangle",
+                    help: L("任一平台剩余低于 %@% 时提醒", store.lowBalanceThreshold)
+                )
+                densityMenu
+                quickSettingsButton
             }
-            .buttonStyle(.plain)
-            .hitTarget(minHeight: 24)
-            .help(L("打开设置窗口（⌘,）"))
         }
         .font(Token.caption)
         .foregroundStyle(.secondary)
-        .padding(.horizontal, Token.spaceTight + 2)
+        .padding(.horizontal, Token.spaceRow + 2)
         .padding(.vertical, 6)
         .background(
             RoundedRectangle(cornerRadius: Token.radiusControl, style: .continuous)
                 .fill(Token.insetFill)
         )
+    }
+
+    /// 快捷栏里的设置入口：和密度菜单同一套胶囊外壳，三件套视觉一致、间距均匀。
+    private var quickSettingsButton: some View {
+        Button {
+            openSettings()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 10, weight: .semibold))
+                Text(L("设置"))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .font(.system(size: 11, weight: .medium))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .fixedSize()
+            .foregroundStyle(.secondary)
+            .background(
+                RoundedRectangle(cornerRadius: Token.radiusControl, style: .continuous)
+                    .fill(Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Token.radiusControl, style: .continuous)
+                    .stroke(Token.cardStroke.opacity(0.4), lineWidth: Token.hairline)
+            )
+        }
+        .buttonStyle(.plain)
+        .hitTarget(minHeight: 24)
+        .help(L("打开设置窗口（⌘,）"))
     }
 
     @ViewBuilder
@@ -462,12 +482,23 @@ struct MenuContent: View {
 
     private func reorderableCard(_ descriptor: ProviderDescriptor) -> some View {
         providerCard(descriptor.id)
-            .focusable()
-            .focused($focusedCard, equals: descriptor.id)
+            .overlay {
+                cardSelectionRing(descriptor)
+            }
             .onDrop(of: [.text], isTargeted: nil) { providers, _ in
                 acceptCardDrop(providers, onto: descriptor.id)
             }
             .contextMenu { cardMenu(descriptor) }
+    }
+
+    /// 键盘排序选中态：淡色描边，只在选中时出现。替代系统 focus ring（面板打开就落在首卡、看着像误选中）。
+    @ViewBuilder
+    private func cardSelectionRing(_ descriptor: ProviderDescriptor) -> some View {
+        if selectedCard == descriptor.id {
+            RoundedRectangle(cornerRadius: Token.radiusCard, style: .continuous)
+                .strokeBorder(descriptor.color.opacity(0.55), lineWidth: 1.5)
+                .allowsHitTesting(false)
+        }
     }
 
     /// ⌥↑ / ⌥↓ 移动当前焦点卡片（没有焦点时移动第一张）。
@@ -487,7 +518,8 @@ struct MenuContent: View {
     }
 
     private func shiftFocusedCard(by offset: Int) {
-        guard let target = focusedCard ?? store.panelProviders.first?.id else { return }
+        guard let target = selectedCard ?? store.panelProviders.first?.id else { return }
+        selectedCard = target
         store.shiftCard(target, by: offset)
     }
 
@@ -527,8 +559,14 @@ struct MenuContent: View {
                     disabledRow(descriptor)
                 } else {
                     minimalRow(descriptor)
-                        .focusable()
-                        .focused($focusedCard, equals: descriptor.id)
+                        .overlay {
+                            if selectedCard == descriptor.id {
+                                RoundedRectangle(cornerRadius: Token.radiusControl, style: .continuous)
+                                    .strokeBorder(descriptor.color.opacity(0.55), lineWidth: 1.5)
+                                    .padding(.horizontal, 2)
+                                    .allowsHitTesting(false)
+                            }
+                        }
                         .onDrag { NSItemProvider(object: descriptor.id.rawValue as NSString) }
                         .onDrop(of: [.text], isTargeted: nil) { providers, _ in
                             acceptCardDrop(providers, onto: descriptor.id)
@@ -1689,7 +1727,7 @@ struct MenuContent: View {
             Text("v\(updates.currentVersion)")
                 .foregroundStyle(.secondary)
             Text("·")
-                .foregroundStyle(.quaternary)
+                .foregroundStyle(.tertiary)
             Button("GitHub") {
                 Apps.openURL("https://github.com/pumf/token_tool")
             }
@@ -1698,7 +1736,7 @@ struct MenuContent: View {
             .hitTarget(minHeight: 24)
             .help(L("打开项目源码"))
             Text("·")
-                .foregroundStyle(.quaternary)
+                .foregroundStyle(.tertiary)
             Button("MIT") {
                 if let license = Bundle.main.url(forResource: "LICENSE", withExtension: "txt") {
                     NSWorkspace.shared.open(license)
@@ -1712,15 +1750,22 @@ struct MenuContent: View {
             .help(L("查看随应用附带的 MIT 许可证"))
             if let lastCheckAt = updates.lastCheckAt {
                 Text("·")
-                    .foregroundStyle(.quaternary)
-                Text(L("检查于 %@", Format.ago(lastCheckAt)))
                     .foregroundStyle(.tertiary)
+                Text(L("检查于 %@", Format.ago(lastCheckAt)))
+                    .foregroundStyle(.secondary)
                     .help(L("GitHub Releases 检查节奏：每次启动查一次，常驻期间每 12 小时一次；也可点击右侧按钮立即检查"))
             }
             Spacer(minLength: 4)
             updateControl
         }
         .font(Token.meta)
+        // 底部这一行同样叠在波形上方，给一层极浅底托住，淡字才读得清。
+        .padding(.horizontal, Token.spaceTight)
+        .padding(.vertical, 2)
+        .background(
+            RoundedRectangle(cornerRadius: Token.radiusControl, style: .continuous)
+                .fill(Token.insetFill)
+        )
     }
 
     @ViewBuilder

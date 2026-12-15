@@ -16,6 +16,20 @@ struct MenuPanel: View {
         ZStack(alignment: .top) {
             if motion.isVisible && store.waveBackdropEnabled && !reduceTransparency {
                 WaveBackdrop(isActive: true)
+                    // 波形只留在中部卡片背后：顶部标题、底部版本/页脚处渐隐，
+                    // 免得淡色小字被波纹衬糊（三层基线原本正好压在「检查于 / 更新于」那一带）。
+                    .mask(
+                        LinearGradient(
+                            gradient: Gradient(stops: [
+                                .init(color: .clear, location: 0),
+                                .init(color: .black, location: 0.12),
+                                .init(color: .black, location: 0.70),
+                                .init(color: .clear, location: 0.84),
+                            ]),
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
                     .transition(.opacity)
             }
             ScrollView(.vertical, showsIndicators: contentHeight > maxHeight + 0.5) {
