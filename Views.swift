@@ -77,18 +77,23 @@ extension View {
 }
 
 enum Format {
-    static let decimal: NumberFormatter = {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.locale = Locale(identifier: "zh_CN")
-        return formatter
+    /// 按小数位预建的 formatter：视图重绘时只读，不在调用里改共享实例的状态。
+    private static let decimals: [NumberFormatter] = {
+        (0...6).map { digits in
+            let formatter = NumberFormatter()
+            formatter.numberStyle = .decimal
+            formatter.locale = Locale(identifier: "zh_CN")
+            formatter.maximumFractionDigits = digits
+            formatter.minimumFractionDigits = 0
+            return formatter
+        }
     }()
 
     static func credits(_ value: Double?, digits: Int = 0) -> String {
         guard let value, value.isFinite else { return "--" }
-        decimal.maximumFractionDigits = digits
-        decimal.minimumFractionDigits = 0
-        return decimal.string(from: NSNumber(value: value)) ?? String(format: "%.\(digits)f", value)
+        let clamped = min(max(digits, 0), decimals.count - 1)
+        return decimals[clamped].string(from: NSNumber(value: value))
+            ?? String(format: "%.\(digits)f", value)
     }
 
     static func compact(_ value: Double?) -> String {
@@ -136,22 +141,49 @@ enum Format {
         return "\(minutes) 分钟"
     }
 
+    /// 预建的两套重置时间格式：同年省略年份、跨年补上，避免每次重绘都新建 DateFormatter。
+    private static let resetSameYear: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日 HH:mm"
+        return formatter
+    }()
+
+    private static let resetOtherYear: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "yyyy年M月d日 HH:mm"
+        return formatter
+    }()
+
+    private static let clock: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "HH:mm"
+        return formatter
+    }()
+
+    private static let monthDay: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M/d"
+        return formatter
+    }()
+
     static func reset(_ epoch: Int?) -> String {
         guard let epoch, epoch > 0 else { return "--" }
         let date = Date(timeIntervalSince1970: TimeInterval(epoch))
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
         let sameYear = Calendar.current.component(.year, from: date) == Calendar.current.component(.year, from: Date())
-        formatter.dateFormat = sameYear ? "M月d日 HH:mm" : "yyyy年M月d日 HH:mm"
-        return formatter.string(from: date)
+        return (sameYear ? resetSameYear : resetOtherYear).string(from: date)
     }
 
     static func time(_ date: Date?) -> String {
         guard let date else { return "--" }
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "HH:mm"
-        return formatter.string(from: date)
+        return clock.string(from: date)
+    }
+
+    static func monthDay(_ date: Date) -> String {
+        monthDay.string(from: date)
     }
 
     static func plan(_ plan: String?) -> String? {
@@ -1772,11 +1804,8 @@ struct MenuContent: View {
     }
 
     private func weekRangeText(_ weekly: WeeklyUsage) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "M/d"
         let lastDay = weekly.weekEnd.addingTimeInterval(-86400)
-        return "\(formatter.string(from: weekly.weekStart))–\(formatter.string(from: lastDay))"
+        return "\(Format.monthDay(weekly.weekStart))–\(Format.monthDay(lastDay))"
     }
 
     private func weeklyRow(_ descriptor: ProviderDescriptor, _ weekly: WeeklyUsage) -> some View {

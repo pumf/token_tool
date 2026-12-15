@@ -946,11 +946,16 @@ enum UsageAnalytics {
         String(format: "%.0f", value)
     }
 
-    private static func timeText(_ date: Date) -> String {
+    /// 文案里带日期时间；预测/洞察每次重算都会走，formatter 只建一次。
+    private static let timeTextFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M月d日 HH:mm"
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private static func timeText(_ date: Date) -> String {
+        timeTextFormatter.string(from: date)
     }
 
     private static func clamp(_ value: Double) -> Double {

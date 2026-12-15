@@ -61,11 +61,16 @@ enum Diagnostics {
         try? trimmed?.write(to: fileURL, options: .atomic)
     }
 
-    private static func timestamp() -> String {
+    /// 每条日志都要打时间戳，formatter 预建一次；配置完成后多线程只读。
+    private static let timestampFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        return formatter.string(from: Date())
+        return formatter
+    }()
+
+    private static func timestamp() -> String {
+        timestampFormatter.string(from: Date())
     }
 
     private static let sensitivePatterns = [
