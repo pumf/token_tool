@@ -21,7 +21,8 @@ final class TokenCoreTests: XCTestCase {
     func testPercentDetailedKeepsSmallValuesVisible() {
         XCTAssertEqual(Format.percentDetailed(0.4), "0.4%")
         XCTAssertEqual(Format.percentDetailed(42), "42%")
-        XCTAssertNil(Format.percentDetailed(nil))
+        // 无值时与 percent() 同口径返回 "--"（非可选 String）。
+        XCTAssertEqual(Format.percentDetailed(nil), "--")
     }
 
     func testStatusCLIEmitsAllRegisteredProviders() {
