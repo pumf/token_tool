@@ -1695,12 +1695,12 @@ def trae_cdp_restart() -> dict:
     return fail("Trae 已重启，但调试端口未就绪；请确认 Trae 正常启动后重试")
 
 
-# 自动重启节流：避免每次采集都尝试重启 Trae，至少间隔 10 分钟。
-_trae_last_restart_attempt = 0
+# 自动重启的入口在客户端（--action trae-cdp-restart，带开关、首次确认、
+# PID 去重与连续失败熔断）。采集器是每轮新起的短命进程，模块级变量存不住
+# 状态，在这里做节流等于没有节流。
 
 
 def collect_trae() -> dict:
-    global _trae_last_restart_attempt
     now = int(time.time())
     # 实时优先：调试端口在线就能通过 fetch API 拿到完整 usage 数据。
     if TRAE_CDP_ENABLED:
@@ -1741,47 +1741,10 @@ def collect_trae() -> dict:
                     "collectedAt": now,
                     "stale": False,
                 }
-        # CDP 不可用（Intel Mac 上 Trae 默认不带调试端口启动）：
-        # 自动重启带端口，但加 10 分钟节流避免每次采集都重启。
-        if now - _trae_last_restart_attempt > 600:
-            restart = trae_cdp_restart()
-            _trae_last_restart_attempt = now
-            if restart.get("ok"):
-                # 重启成功后等端口就绪再采一次
-                time.sleep(3)
-                live2 = trae_collect_cdp()
-                if live2 is not None:
-                    if isinstance(live2, dict):
-                        remaining = live2.get("remaining")
-                        consumed = live2.get("consumed")
-                        total = live2.get("total")
-                        if remaining is not None:
-                            return {
-                                "ok": True,
-                                "plan": "Free",
-                                "remaining": round(float(remaining), 2),
-                                "used": round(float(consumed), 2) if consumed is not None else None,
-                                "usedScope": "cumulative",
-                                "total": round(float(total), 2) if total is not None else None,
-                                "usedPercent": round(float(live2.get("ratio", 0)) * 100, 2) if live2.get("ratio") is not None else None,
-                                "unit": "credits",
-                                "source": "trae-api",
-                                "updatedAt": now,
-                                "collectedAt": now,
-                                "stale": False,
-                            }
-                    remaining = float(live2) if isinstance(live2, (int, float)) else live2.get("remaining")
-                    if remaining is not None:
-                        return {
-                            "ok": True,
-                            "plan": "unknown",
-                            "remaining": round(remaining, 2),
-                            "unit": "credits",
-                            "source": "trae-cdp",
-                            "updatedAt": now,
-                            "collectedAt": now,
-                            "stale": False,
-                        }
+        # CDP 不可用（如 Trae 未带调试端口）不在此处自动重启：
+        # 这里是每轮新起的短命进程，做不了跨轮节流/熔断，等于每轮采集都强杀
+        # 重启 Trae（Intel Mac 上探测持续失败时表现为「不断重启 Trae」）。
+        # 自动重启统一由客户端的自动跟随负责；此处只落日志解析兜底。
     files = trae_log_files()
     if not files:
         return fail("未找到 Trae 日志，请先打开 Trae 并登录")

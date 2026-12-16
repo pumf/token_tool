@@ -394,53 +394,39 @@ def test_collect_trae_stale():
         collector.TRAE_LOG_ROOTS = original
 
 
-def test_collect_trae_restart_throttle():
-    """CDP 不可用时自动重启走模块级节流，不能读成未赋值的局部变量。"""
+def test_collect_trae_cdp_unavailable_never_restarts():
+    """CDP 不可用时采集器绝不重启 Trae：短命进程做不了节流，
+    自动重启统一收口到客户端的自动跟随（--action trae-cdp-restart）。"""
     restore_cdp = use_cdp(True)
-    original_attempt = collector._trae_last_restart_attempt
     original_collect_cdp = collector.trae_collect_cdp
     original_restart = collector.trae_cdp_restart
     original_log_files = collector.trae_log_files
-    restart_calls = []
+    calls = []
     try:
         collector.trae_collect_cdp = lambda: None
-        collector.trae_cdp_restart = lambda: restart_calls.append(1) or collector.fail("stub")
+        collector.trae_cdp_restart = lambda: calls.append("restart") or collector.fail("stub")
         collector.trae_log_files = lambda: []
-        collector._trae_last_restart_attempt = 0
 
         result = collector.collect_trae()
-        expect_equal(result["ok"], False, "重启失败后回退日志采集")
-        expect_equal(len(restart_calls), 1, "节流窗口外触发一次自动重启")
-        check(
-            collector._trae_last_restart_attempt > 0,
-            "重启时间写回模块级变量而不是局部变量",
-        )
-
-        result = collector.collect_trae()
-        expect_equal(len(restart_calls), 1, "10 分钟内不再重复重启 Trae")
-        expect_equal(result["ok"], False, "节流命中时继续走日志兜底")
+        expect_equal(result["ok"], False, "CDP 不可用回退日志采集")
+        expect_equal(calls, [], "采集器内不做自动重启，绝不强杀用户的 Trae")
     finally:
         restore_cdp()
-        collector._trae_last_restart_attempt = original_attempt
         collector.trae_collect_cdp = original_collect_cdp
         collector.trae_cdp_restart = original_restart
         collector.trae_log_files = original_log_files
 
 
 def test_collect_trae_cdp_live_branches():
-    """CDP 可用时的三条主路径：完整 usage、只有余额的降级、重启后二次采集。"""
+    """CDP 可用时的两条主路径：完整 usage、只有余额的降级。均不重启 Trae。"""
     restore_cdp = use_cdp(True)
-    original_attempt = collector._trae_last_restart_attempt
     original_collect_cdp = collector.trae_collect_cdp
     original_restart = collector.trae_cdp_restart
     original_log_files = collector.trae_log_files
-    original_sleep = collector.time.sleep
     restart_calls = []
     try:
-        collector.time.sleep = lambda *_: None
         collector.trae_log_files = lambda: []
         collector.trae_cdp_restart = lambda: restart_calls.append(1) or {"ok": True}
-        collector._trae_last_restart_attempt = 0
 
         # 1) fetch API 拿到完整 usage：直接返回，绝不该动用户的 Trae。
         collector.trae_collect_cdp = lambda: {
@@ -467,27 +453,11 @@ def test_collect_trae_cdp_live_branches():
         expect_equal(result["remaining"], 3200.0, "余额取探针值")
         check("total" not in result, "降级结果不凭空造总额度")
         expect_equal(len(restart_calls), 0, "降级可用时不该重启 Trae")
-
-        # 3) CDP 不可用 → 重启成功 → 二次采集拿到完整数据。
-        attempts = {"n": 0}
-
-        def cdp_after_restart():
-            attempts["n"] += 1
-            return None if attempts["n"] == 1 else {"remaining": 1200.0, "total": 2000.0}
-
-        collector.trae_collect_cdp = cdp_after_restart
-        result = collector.collect_trae()
-        expect_equal(result["ok"], True, "重启后二次采集成功")
-        expect_equal(result["source"], "trae-api", "二次采集走官方接口")
-        expect_equal(result["remaining"], 1200.0, "余额取二次采集值")
-        expect_equal(len(restart_calls), 1, "只重启一次")
     finally:
         restore_cdp()
-        collector._trae_last_restart_attempt = original_attempt
         collector.trae_collect_cdp = original_collect_cdp
         collector.trae_cdp_restart = original_restart
         collector.trae_log_files = original_log_files
-        collector.time.sleep = original_sleep
 
 
 def test_collect_trae_cdp_disabled_never_restarts():
