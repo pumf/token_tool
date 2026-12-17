@@ -56,7 +56,7 @@ if [[ -f "$SIGN_KEY" ]]; then
     swift "$PROJECT_DIR/Tools/sign_update.swift" sign "$SIGN_KEY" SHA256SUMS SHA256SUMS.sig
     echo "已生成 SHA256SUMS.sig"
 else
-    echo "警告：未找到更新签名私钥（$SIGN_KEY），未生成 SHA256SUMS.sig；新版客户端不会自动安装这个包" >&2
+    echo "警告：未找到更新签名私钥（${SIGN_KEY}），未生成 SHA256SUMS.sig；新版客户端不会自动安装这个包" >&2
 fi
 
 echo "打包完成：$OUT"
