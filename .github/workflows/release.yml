@@ -12,7 +12,9 @@ permissions:
 
 jobs:
   release:
-    runs-on: macos-14
+    # macos-14 标签已被 GitHub 下线（解析到不支持的 macos-14-arm64-us-default），
+    # 与 ci.yml 一致用 macos-latest。
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
